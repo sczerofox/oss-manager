@@ -1,4 +1,4 @@
-package org.lazy.ossmanager;
+package org.lazy.oss;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;

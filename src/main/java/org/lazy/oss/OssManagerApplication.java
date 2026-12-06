@@ -1,4 +1,4 @@
-package org.lazy.ossmanager;
+package org.lazy.oss;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
