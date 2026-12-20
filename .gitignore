@@ -4,6 +4,14 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 
+### 运行期数据根（jar 与 start.bat 同目录时会生成这些） ###
+/config/
+/data/
+/log/
+/repository/
+/temp/
+/trash/
+
 ### STS ###
 .apt_generated
 .classpath
@@ -31,3 +39,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### 本地工具 / 笔记状态 ###
+.workbuddy/
+docs/.obsidian/

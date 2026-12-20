@@ -1,0 +1,180 @@
+{
+  "info": {
+    "_postman_id": "6c1f4a52-oss-manager-info",
+    "name": "oss-manager · info 查询",
+    "description": "桶 / 项目 / 文件 / 回收站条目的详情查询。先导入环境，填好 bucket / project / fileId / trashId。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4122"
+    },
+    {
+      "key": "bucket",
+      "value": "pet"
+    },
+    {
+      "key": "project",
+      "value": "images"
+    },
+    {
+      "key": "fileId",
+      "value": ""
+    },
+    {
+      "key": "trashId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "桶信息",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/bucket/info/{{bucket}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "bucket",
+            "info",
+            "{{bucket}}"
+          ]
+        },
+        "description": "GET /api/bucket/info/{name}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "项目信息",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/project/info/{{project}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "project",
+            "info",
+            "{{project}}"
+          ]
+        },
+        "description": "GET /api/project/info/{name}，限定当前桶；没有当前桶返回 OSS-305。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "文件信息",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/file/info/{{fileId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "file",
+            "info",
+            "{{fileId}}"
+          ]
+        },
+        "description": "GET /api/file/info/{file_id 或文件名}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "回收站信息",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/trash/info/{{trashId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "trash",
+            "info",
+            "{{trashId}}"
+          ]
+        },
+        "description": "GET /api/trash/info/{trash_id}，含 is_delete / present。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

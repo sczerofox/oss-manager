@@ -1,0 +1,137 @@
+{
+  "info": {
+    "_postman_id": "6f0ad1e2-oss-manager-config",
+    "name": "oss-manager · 上传上限配置",
+    "description": "读取 config.json 并运行中修改 max_upload_size。需要先导入环境并运行认证集合里的登录请求取得 token。修改后下一次普通上传 / URL 上传立即生效，无需重启。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. 读取当前配置",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/config",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config"]
+        },
+        "description": "查看当前 max_upload_size（字节）。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有上传上限', () => pm.expect(d.max_upload_size).to.be.a('number'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. 改为 10MB（字符串）",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"max_upload_size\": \"10MB\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/config/max-upload-size",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "max-upload-size"]
+        },
+        "description": "支持纯字节或 KB/MB/GB；写入后下一次上传立即按 10485760 字节校验。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('已保存', () => pm.expect(pm.response.json().data.max_upload_size).to.eql(10485760));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. 恢复 50MB（整数字节）",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"max_upload_size\": 52428800\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/config/max-upload-size",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "max-upload-size"]
+        },
+        "description": "把上限恢复为默认的 50MB。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('已恢复', () => pm.expect(pm.response.json().data.max_upload_size).to.eql(52428800));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. 越界值（应返回 400 OSS-001）",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"max_upload_size\": \"101GB\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/config/max-upload-size",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "max-upload-size"]
+        },
+        "description": "超过 100GB 上限；配置不应被修改。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('OSS-001', () => pm.expect(pm.response.json().error.code).to.eql('OSS-001'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

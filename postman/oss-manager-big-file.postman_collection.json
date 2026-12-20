@@ -1,0 +1,320 @@
+{
+  "info": {
+    "_postman_id": "6c1f4a52-oss-manager-big-file",
+    "name": "oss-manager · 大文件分片上传",
+    "description": "前缀 /api/big-file/：init → 逐片 chunk → status（断点续传）→ complete → big-file.json；abort 清理临时会话。先把 bigFileName / bigFileSize 改成真实值，chunkFile 选一个真实分片文件；init 成功会自动保存 uploadId。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4122"
+    },
+    {
+      "key": "bucket",
+      "value": "pet"
+    },
+    {
+      "key": "project",
+      "value": "images"
+    },
+    {
+      "key": "uploadId",
+      "value": ""
+    },
+    {
+      "key": "chunkFile",
+      "value": ""
+    },
+    {
+      "key": "chunkIndex",
+      "value": "0"
+    },
+    {
+      "key": "bigFileName",
+      "value": "big.bin"
+    },
+    {
+      "key": "bigFileSize",
+      "value": "1500"
+    },
+    {
+      "key": "bigFileMd5",
+      "value": ""
+    },
+    {
+      "key": "time",
+      "value": "20261213000001"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. 初始化上传",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"file_name\": \"{{bigFileName}}\",\n  \"size\": {{bigFileSize}},\n  \"md5\": \"{{bigFileMd5}}\",\n  \"bucket\": \"{{bucket}}\",\n  \"project\": \"{{project}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/init",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "init"
+          ]
+        },
+        "description": "md5 可空；chunk_size 可空（默认 8MB）。返回 total_chunks、chunk_size、upload_id。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有 upload_id', () => pm.expect(d.upload_id).to.be.a('string'));",
+              "pm.collectionVariables.set('uploadId', d.upload_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. 上传分片",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "{{chunkFile}}",
+              "description": "大小必须严格等于该片应有大小"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/chunk/{{uploadId}}/{{chunkIndex}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "chunk",
+            "{{uploadId}}",
+            "{{chunkIndex}}"
+          ]
+        },
+        "description": "index 从 0 开始，可乱序/并发。上传成功后把 chunkIndex 改成下一片（或已缺片号）再发。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('分片已记录', () => pm.expect(d.received_chunks).to.be.above(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. 查询状态",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/status/{{uploadId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "status",
+            "{{uploadId}}"
+          ]
+        },
+        "description": "返回 uploaded / missing / received_chunks / received_bytes / expire_time。"
+      }
+    },
+    {
+      "name": "4. 完成合并",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/complete/{{uploadId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "complete",
+            "{{uploadId}}"
+          ]
+        },
+        "description": "全部分片到齐后合并、校验 MD5、按普通上传规则判重；成功后写入 data/big-file.json，文件 ID 为 oss-big-file-YYYYMMDD-N，并删除临时会话目录；返回 file_id / preview_url / download_url。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有 file_id', () => pm.expect(d.file.file_id).to.be.a('string'));",
+              "pm.collectionVariables.set('fileId', d.file.file_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. 已完成的大文件",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/list?page=1&size=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "list"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "size",
+              "value": "10"
+            }
+          ]
+        },
+        "description": "data/big-file.json 中当前 Bucket + Project 的大文件分页列表。"
+      }
+    },
+    {
+      "name": "6. 进行中的会话",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/sessions?page=1&size=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "sessions"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "size",
+              "value": "10"
+            }
+          ]
+        },
+        "description": "扫描 temp/big-file 下的 session.json，返回有效上传会话。"
+      }
+    },
+    {
+      "name": "7. 取消上传",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/big-file/abort/{{uploadId}}?force=true&time={{time}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "big-file",
+            "abort",
+            "{{uploadId}}"
+          ],
+          "query": [
+            {
+              "key": "force",
+              "value": "true"
+            },
+            {
+              "key": "time",
+              "value": "{{time}}"
+            }
+          ]
+        },
+        "description": "force 与 time 必传；只删除 temp/big-file/<upload_id> 下的会话和分片，不影响 data/big-file.json。"
+      }
+    }
+  ]
+}

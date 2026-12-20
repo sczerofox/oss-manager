@@ -10,29 +10,25 @@
 	</parent>
 	<groupId>org.lazy</groupId>
 	<artifactId>oss</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>1.0.0</version>
 	<name>oss-manager</name>
-	<description>oss-manager</description>
-	<url/>
-	<licenses>
-		<license/>
-	</licenses>
-	<developers>
-		<developer/>
-	</developers>
-	<scm>
-		<connection/>
-		<developerConnection/>
-		<tag/>
-		<url/>
-	</scm>
+	<description>oss-manager 文件管理系统核心服务</description>
+
 	<properties>
 		<java.version>17</java.version>
 	</properties>
+
 	<dependencies>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter</artifactId>
+			<artifactId>spring-boot-starter-web</artifactId>
+		</dependency>
+
+		<!-- IPC 命名管道（oss-manager-cli.exe 使用） -->
+		<dependency>
+			<groupId>net.java.dev.jna</groupId>
+			<artifactId>jna</artifactId>
+			<version>5.17.0</version>
 		</dependency>
 
 		<dependency>
@@ -43,12 +39,25 @@
 	</dependencies>
 
 	<build>
+		<finalName>oss-manager-${project.version}</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
-		</plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- 测试的数据根固定在 target 下，绝不在开发目录生成运行期目录/日志 -->
+					<systemPropertyVariables>
+						<oss.root>${project.build.directory}/test-runtime</oss.root>
+						<!-- 单元/HTTP 集成测试默认不启动 IPC；IPC 测试显式覆盖为 true 并使用独立管道名 -->
+						<oss.ipc.enabled>false</oss.ipc.enabled>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
+        </plugins>
 	</build>
 
 </project>

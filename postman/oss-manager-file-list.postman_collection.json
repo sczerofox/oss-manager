@@ -1,0 +1,194 @@
+{
+  "info": {
+    "_postman_id": "8e2b7c41-oss-manager-file-list",
+    "name": "oss-manager · 文件列表增强",
+    "description": "文件列表的搜索、排序、分页与批量删除。先跑登录保存 token；search / sort 可修改，批量删除的 deleteIdentifiers 是 JSON 数组字符串。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4122"
+    },
+    {
+      "key": "fileListToken",
+      "value": ""
+    },
+    {
+      "key": "search",
+      "value": ""
+    },
+    {
+      "key": "sort",
+      "value": "name"
+    },
+    {
+      "key": "deleteIdentifiers",
+      "value": "[\"missing.txt\"]"
+    }
+  ],
+  "item": [
+    {
+      "name": "登录并保存 token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"lazy\",\n  \"password\": \"123456\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/user/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "user",
+            "login"
+          ]
+        },
+        "description": "公开接口；返回令牌并写入集合变量 fileListToken。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "if (body.data && body.data.token) { pm.collectionVariables.set('fileListToken', body.data.token); }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "文件列表（默认按名称）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{fileListToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/file/list?page=1&size=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "file",
+            "list"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "size",
+              "value": "10"
+            }
+          ]
+        },
+        "description": "默认 sort=name；响应回显 sort，search 为空时不返回 search 字段。"
+      }
+    },
+    {
+      "name": "文件列表（搜索 + 排序）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{fileListToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/file/list?page=1&size=10&search={{search}}&sort={{sort}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "file",
+            "list"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "size",
+              "value": "10"
+            },
+            {
+              "key": "search",
+              "value": "{{search}}"
+            },
+            {
+              "key": "sort",
+              "value": "{{sort}}"
+            }
+          ]
+        },
+        "description": "search 匹配文件名或 file_id，不区分 ASCII 大小写；sort 可选 name / size / id，非法值返回 OSS-001。"
+      }
+    },
+    {
+      "name": "批量删除（部分成功）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-OSS-Token",
+            "value": "{{fileListToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifiers\": {{deleteIdentifiers}}\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/file/delete-batch",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "file",
+            "delete-batch"
+          ]
+        },
+        "description": "默认 deleteIdentifiers 只有不存在的 missing.txt，应返回 200 且 failed_count=1；把它改成真实 file_id/文件名的数组可验证部分成功。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('partial result fields', () => pm.expect(body.data).to.have.property('failed_count'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

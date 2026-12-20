@@ -1,0 +1,104 @@
+{
+  "info": {
+    "_postman_id": "8f1b7c20-oss-manager-server",
+    "name": "oss-manager · 监听地址配置",
+    "description": "读取与修改 config/server.json。需要先导入环境并运行认证集合里的登录请求，取得 token。修改 host/port/enabled 后需要重启服务才会生效；当前进程继续使用启动时的监听配置。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. 读取监听配置",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/config/server",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "server"]
+        },
+        "description": "返回 enabled、host、port 与 restart_required。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有监听字段', () => { pm.expect(d).to.have.property('enabled'); pm.expect(d).to.have.property('host'); pm.expect(d).to.have.property('port'); pm.expect(d).to.have.property('restart_required'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. 修改监听配置（重启生效）",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"enabled\": true,\n  \"host\": \"localhost\",\n  \"port\": 4122\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/config/server",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "server"]
+        },
+        "description": "三个字段都是可选的，但至少传一个；保存后 restart_required 为 true。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('已保存', () => pm.expect(d.restart_required).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. 非法端口（应返回 400 OSS-001）",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"port\": 70000\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/config/server",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "server"]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('OSS-001', () => pm.expect(pm.response.json().error.code).to.eql('OSS-001'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

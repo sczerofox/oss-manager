@@ -1,0 +1,157 @@
+{
+  "info": {
+    "_postman_id": "6c1f4a52-oss-manager-auth",
+    "name": "oss-manager · 认证与令牌",
+    "description": "登录（公开）/ 续期（需要令牌）/ 令牌校验 / 匿名访问 401 / 令牌有效期。先导入 oss-manager.postman_environment.json；登录或续期成功后自动把 token 写入环境变量，其它集合通过 X-OSS-Token: {{token}} 使用。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4122" },
+    { "key": "username", "value": "lazy" },
+    { "key": "password", "value": "123456" }
+  ],
+  "item": [
+    {
+      "name": "1. 登录（保存 token）",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有 token', () => pm.expect(d.token).to.match(/^[0-9a-f]{32}$/));",
+              "pm.environment.set('token', d.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/user/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "user", "login"]
+        },
+        "description": "公开接口；当前令牌仍有效时会复用原令牌。"
+      }
+    },
+    {
+      "name": "2. 查看当前账号（需要令牌）",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/user",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "user"]
+        },
+        "description": "验证 X-OSS-Token 请求头。返回资料不含令牌与口令哈希。"
+      }
+    },
+    {
+      "name": "3. 续期（轮换 token）",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有 token', () => pm.expect(d.token).to.match(/^[0-9a-f]{32}$/));",
+              "pm.environment.set('token', d.token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/user/token/renew",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "user", "token", "renew"]
+        },
+        "description": "需要当前有效令牌；口令正确时总是签发新令牌，旧令牌立即失效。"
+      }
+    },
+    {
+      "name": "4. 无令牌访问（应为 401 OSS-018）",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401));",
+              "pm.test('OSS-018', () => pm.expect(pm.response.json().error.code).to.eql('OSS-018'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/system/status",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "system", "status"]
+        },
+        "description": "不带任何令牌请求受保护接口。"
+      }
+    },
+    {
+      "name": "5. 修改令牌有效期",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-OSS-Token", "value": "{{token}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token_ttl_seconds\": 604800\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/config/token-ttl",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "config", "token-ttl"]
+        },
+        "description": "必须大于 0；只影响之后签发的令牌。"
+      }
+    },
+    {
+      "name": "6. ping（公开）",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/system/ping",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "system", "ping"]
+        }
+      }
+    }
+  ]
+}

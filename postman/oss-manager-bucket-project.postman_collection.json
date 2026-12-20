@@ -1,0 +1,483 @@
+{
+  "info": {
+    "_postman_id": "6c1f4a52-oss-manager-bucket-project",
+    "name": "oss-manager · 桶与项目",
+    "description": "oss-manager 新版桶/项目接口：桶在默认库 repository/ 下创建；项目在当前桶内创建，没有当前桶返回 OSS-305。默认 baseUrl=http://localhost:4122。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4122"
+    },
+    {
+      "key": "bucket",
+      "value": "pet"
+    },
+    {
+      "key": "project",
+      "value": "images"
+    },
+    {
+      "key": "newBucket",
+      "value": "work"
+    },
+    {
+      "key": "newProject",
+      "value": "banner"
+    },
+    {
+      "key": "time",
+      "value": "20261213000001"
+    }
+  ],
+  "item": [
+    {
+      "name": "Bucket",
+      "item": [
+        {
+          "name": "1. 桶列表（分页）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bucket/list?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bucket",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "返回分页结构：records / total / page / size / total_pages。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));",
+                  "pm.test('records 是数组', () => pm.expect(pm.response.json().data.records).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. 创建桶",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{newBucket}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/bucket/add",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bucket",
+                "add"
+              ]
+            },
+            "description": "在默认库 repository/ 下创建桶；名称自动转小写，已存在返回 OSS-201。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));",
+                  "pm.test('返回 bucket', () => pm.expect(pm.response.json().data.bucket).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. 桶详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bucket/info/{{bucket}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bucket",
+                "info",
+                "{{bucket}}"
+              ]
+            },
+            "description": "按名称查询桶；不存在返回 OSS-200。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. 切换当前桶",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bucket/use/{{bucket}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bucket",
+                "use",
+                "{{bucket}}"
+              ]
+            },
+            "description": "切换当前桶；当前项目会被清空。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('current=true', () => pm.expect(pm.response.json().data.current).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. 删除桶（移入回收站）",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bucket/delete/{{bucket}}?force=true&time={{time}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bucket",
+                "delete",
+                "{{bucket}}"
+              ],
+              "query": [
+                {
+                  "key": "force",
+                  "value": "true"
+                },
+                {
+                  "key": "time",
+                  "value": "{{time}}"
+                }
+              ]
+            },
+            "description": "非空桶必须 force=true；返回 trash_id，可在 /api/trash 恢复。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));",
+                  "pm.test('有 trash_id', () => pm.expect(pm.response.json().data.trash_id).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Project（当前桶内）",
+      "item": [
+        {
+          "name": "1. 项目列表（分页）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/project/list?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "project",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "只列当前桶下的项目；没有当前桶返回 OSS-305。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('records 是数组', () => pm.expect(pm.response.json().data.records).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. 创建项目",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{newProject}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/project/add",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "project",
+                "add"
+              ]
+            },
+            "description": "在当前桶下创建项目；没有当前桶返回 OSS-305，已存在返回 OSS-206。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));",
+                  "pm.test('返回 name', () => pm.expect(pm.response.json().data.name).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. 项目详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/project/info/{{project}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "project",
+                "info",
+                "{{project}}"
+              ]
+            },
+            "description": "按名称查询当前桶下的项目；不存在返回 OSS-204。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. 切换当前项目",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/project/use/{{project}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "project",
+                "use",
+                "{{project}}"
+              ]
+            },
+            "description": "在当前桶下切换项目；没有当前桶返回 OSS-305。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('current=true', () => pm.expect(pm.response.json().data.current).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. 删除项目（移入回收站）",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-OSS-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/project/delete/{{project}}?force=true&time={{time}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "project",
+                "delete",
+                "{{project}}"
+              ],
+              "query": [
+                {
+                  "key": "force",
+                  "value": "true"
+                },
+                {
+                  "key": "time",
+                  "value": "{{time}}"
+                }
+              ]
+            },
+            "description": "非空项目必须 force=true；返回 trash_id，可在 /api/trash 恢复。"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));",
+                  "pm.test('有 trash_id', () => pm.expect(pm.response.json().data.trash_id).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

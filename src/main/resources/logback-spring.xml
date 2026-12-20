@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+
+    <!-- 数据根由 oss.root / OSS_ROOT 指定，日志固定落在 <root>/log/ -->
+    <springProperty scope="context" name="OSS_ROOT" source="oss.root" defaultValue="./"/>
+    <property name="LOG_DIR" value="${OSS_ROOT}/log"/>
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{40} - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 全部日志：超过 3MB 只保留最新 20 行 -->
+    <appender name="OSS_FILE" class="org.lazy.oss.common.log.SizeCappedFileAppender">
+        <file>${LOG_DIR}/oss.log</file>
+        <maxBytes>3145728</maxBytes>
+        <keepLines>20</keepLines>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 访问日志：每个请求两行，超过 3MB 只保留最新 20 行 -->
+    <appender name="WEB_FILE" class="org.lazy.oss.common.log.SizeCappedFileAppender">
+        <file>${LOG_DIR}/web.log</file>
+        <maxBytes>3145728</maxBytes>
+        <keepLines>20</keepLines>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- 只收 ERROR -->
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/error.log</file>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>ERROR</level>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/error.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>7</maxHistory>
+            <totalSizeCap>200MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <logger name="org.lazy.oss.web" level="INFO" additivity="false">
+        <appender-ref ref="WEB_FILE"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="OSS_FILE"/>
+        <appender-ref ref="ERROR_FILE"/>
+    </root>
+
+</configuration>

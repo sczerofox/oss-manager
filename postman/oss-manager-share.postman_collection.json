@@ -1,0 +1,245 @@
+{
+  "info": {
+    "_postman_id": "6c1f4a52-oss-manager-share",
+    "name": "oss-manager · 分享链接",
+    "description": "创建/查询/失效分享，以及公开下载 /api/share/s/{token}。先填 fileId；创建成功后把返回的 share_id / token 填进变量。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4122"
+    },
+    {
+      "key": "fileId",
+      "value": ""
+    },
+    {
+      "key": "shareId",
+      "value": ""
+    },
+    {
+      "key": "shareToken",
+      "value": ""
+    },
+    {
+      "key": "time",
+      "value": "20261213000001"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. 创建分享",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"file_id\": \"{{fileId}}\",\n  \"expire_days\": 7,\n  \"max_downloads\": 0\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/share/add",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "share",
+            "add"
+          ]
+        },
+        "description": "expire_days=0 永久；max_downloads=0 不限次数。返回 share_url。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('有 share_url', () => pm.expect(d.share_url).to.be.a('string'));",
+              "if (d.share_id) pm.collectionVariables.set('shareId', d.share_id);",
+              "if (d.token) pm.collectionVariables.set('shareToken', d.token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. 分享列表",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/share/list?page=1&size=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "share",
+            "list"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "size",
+              "value": "10"
+            }
+          ]
+        },
+        "description": "只返回 isValid=true 的分享，按创建时间倒序。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('records 是数组', () => pm.expect(pm.response.json().data.records).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. 分享详情",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/share/info/{{shareId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "share",
+            "info",
+            "{{shareId}}"
+          ]
+        },
+        "description": "含 download_count / expire_time / is_valid。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('ok=true', () => pm.expect(pm.response.json().ok).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. 公开下载",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/share/s/{{shareToken}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "share",
+            "s",
+            "{{shareToken}}"
+          ]
+        },
+        "description": "公开链接，会校验过期和下载次数，并累加 download_count。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. 删除（失效）分享",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "X-OSS-Token",
+            "value": "{{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/share/delete/{{shareId}}?force=true&time={{time}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "share",
+            "delete",
+            "{{shareId}}"
+          ],
+          "query": [
+            {
+              "key": "force",
+              "value": "true"
+            },
+            {
+              "key": "time",
+              "value": "{{time}}"
+            }
+          ]
+        },
+        "description": "失效后公开链接立即 404；必须 force=true 且带 time。"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('is_valid=false', () => pm.expect(pm.response.json().data.is_valid).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
