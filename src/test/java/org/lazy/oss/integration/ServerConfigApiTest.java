@@ -58,21 +58,25 @@ class ServerConfigApiTest {
         assertTrue(initial.path("enabled").asBoolean());
         assertEquals("localhost", initial.path("host").asString());
         assertEquals(4122, initial.path("port").asInt());
+        assertEquals("", initial.path("base_url").asString());
         assertFalse(initial.path("restart_required").asBoolean());
 
         HttpResponse<String> updated = send("PUT", "/api/config/server",
-                "{\"host\":\"127.0.0.1\",\"port\":4222}", token);
+                "{\"host\":\"127.0.0.1\",\"port\":4222,"
+                        + "\"base_url\":\"http://172.20.10.10:4222/\"}", token);
         assertEquals(200, updated.statusCode(), updated.body());
         JsonNode data = json(updated).path("data");
         assertTrue(data.path("enabled").asBoolean());
         assertEquals("127.0.0.1", data.path("host").asString());
         assertEquals(4222, data.path("port").asInt());
+        assertEquals("http://172.20.10.10:4222", data.path("base_url").asString());
         assertTrue(data.path("restart_required").asBoolean());
 
         JsonNode stored = mapper.readTree(Files.readString(ROOT.resolve("config/server.json"),
                 StandardCharsets.UTF_8));
         assertEquals("127.0.0.1", stored.path("host").asString());
         assertEquals(4222, stored.path("port").asInt());
+        assertEquals("http://172.20.10.10:4222", stored.path("base_url").asString());
 
         JsonNode status = json(send("GET", "/api/system/status", null, token)).path("data");
         assertEquals("localhost", status.path("host").asString());
@@ -90,6 +94,18 @@ class ServerConfigApiTest {
         assertEquals(400, badPort.statusCode(), badPort.body());
         assertEquals("OSS-001", json(badPort).path("error").path("code").asString());
 
+        HttpResponse<String> badBaseUrl = send("PUT", "/api/config/server",
+                "{\"base_url\":\"ftp://bad\"}", token);
+        assertEquals(400, badBaseUrl.statusCode(), badBaseUrl.body());
+        assertEquals("OSS-001", json(badBaseUrl).path("error").path("code").asString());
+        assertEquals("http://172.20.10.10:4222", mapper.readTree(Files.readString(
+                ROOT.resolve("config/server.json"), StandardCharsets.UTF_8)).path("base_url").asString(),
+                "失败的 base_url 更新不能写盘");
+
+        JsonNode bare = json(send("PUT", "/api/config/server",
+                "{\"base_url\":\"172.20.10.10\"}", token)).path("data");
+        assertEquals("http://172.20.10.10:4222", bare.path("base_url").asString());
+
         HttpResponse<String> empty = send("PUT", "/api/config/server", "{}", token);
         assertEquals(400, empty.statusCode(), empty.body());
         assertEquals("OSS-001", json(empty).path("error").path("code").asString());
@@ -99,6 +115,7 @@ class ServerConfigApiTest {
         assertFalse(disabled.path("enabled").asBoolean());
         assertEquals("127.0.0.1", disabled.path("host").asString());
         assertEquals(4222, disabled.path("port").asInt());
+        assertEquals("http://172.20.10.10:4222", disabled.path("base_url").asString());
         assertTrue(disabled.path("restart_required").asBoolean());
         assertFalse(mapper.readTree(Files.readString(ROOT.resolve("config/server.json"),
                 StandardCharsets.UTF_8)).path("enabled").asBoolean());

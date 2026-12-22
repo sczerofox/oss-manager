@@ -442,7 +442,7 @@ Content-Type: application/json
 }
 ```
 
-### 3.6 读取 / 修改 server.json（监听配置）
+### 3.6 读取 / 修改 server.json（监听与对外地址配置）
 
 ```http
 GET /api/config/server
@@ -452,7 +452,13 @@ X-OSS-Token: <token>
 ```json
 {
   "ok": true,
-  "data": {"enabled": true, "host": "localhost", "port": 4122, "restart_required": false}
+  "data": {
+    "enabled": true,
+    "host": "localhost",
+    "port": 4122,
+    "base_url": "",
+    "restart_required": false
+  }
 }
 ```
 
@@ -461,23 +467,43 @@ PUT /api/config/server
 X-OSS-Token: <token>
 Content-Type: application/json
 
-{"enabled": true, "host": "0.0.0.0", "port": 4122}
+{
+  "enabled": true,
+  "host": "0.0.0.0",
+  "port": 4122,
+  "base_url": "http://172.20.10.10:4122"
+}
 ```
 
-- 部分更新 `config/server.json`；`enabled` / `host` / `port` 至少提供一个，空对象返回 `400 OSS-001`。
+- 部分更新 `config/server.json`；`enabled` / `host` / `port` / `base_url` 至少提供一个，空对象返回 `400 OSS-001`。
 - `enabled`：布尔值，是否启用 HTTP 服务；`enabled=false` 时下次启动不创建 Web 容器、进程直接退出。
 - `host`：监听地址（首尾空白会被去掉），支持 `localhost`、主机名、IPv4、IPv6（可带方括号，保存时去掉方括号）；不支持协议前缀、路径、端口等；非法返回 `400 OSS-001`。
 - `port`：整数，范围 `1 ~ 65535`；非法返回 `400 OSS-001`。
+- `base_url`：**对外拼接链接使用的基地址**，默认 `""`；为空时回退为 `http://<生效 host>:<实际端口>`。支持两种写法：
+  - 完整地址：`http://172.20.10.10:4122`、`https://files.example.com/oss`（协议只支持 `http/https`，末尾 `/` 自动去掉，不支持用户名密码、查询串、`#` 片段）；保存后返回规范化形式；
+  - 裸主机/IP：`172.20.10.10` 或 `172.20.10.10:4122`，自动补 `http://`；未写端口时补 `port`（同一次更新改 port 时按新 port 拼接）；
+  - 非法格式返回 `400 OSS-001` 且不写盘。当 `host=0.0.0.0` 对外监听时，应把 `base_url` 设为 `http://<实际可访问IP>:<port>`（如 `http://172.20.10.10:4122`）。
 - 新配置写入 `config/server.json` 后**需要重启服务**才生效；响应 `ServerConfigVO`：
 
 ```json
 {
   "ok": true,
-  "data": {"enabled": true, "host": "0.0.0.0", "port": 4122, "restart_required": true}
+  "data": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 4122,
+    "base_url": "http://172.20.10.10:4122",
+    "restart_required": true
+  }
 }
 ```
 
-- `restart_required=true` 表示磁盘上的 `config/server.json` 与当前运行中的监听配置不一致，重启后生效；重启前 `GET /api/system/status` 仍返回当前实际监听信息。
+- `restart_required=true` 表示磁盘上的 `config/server.json` 与当前运行中的监听/对外配置不一致，重启后生效；重启前 `GET /api/system/status` 仍返回当前实际监听信息。
+- `base_url` 生效后，以下所有对外链接都会使用它，而不是监听地址（例如不再出现 `0.0.0.0:4122`）：
+  - 文件 `FileVO.preview_url` / `FileVO.download_url`（含普通文件、大文件、URL 上传返回）；
+  - 分享 `ShareCreateVO.share_url` / `ShareVO.share_url`；
+  - 头像 `avatar` 字段与上传响应中的预览链接；
+  - `GET /api/system/status` 返回的 `base_url`。
 - 该接口改的是 `config/server.json`；`config/config.json` 的运行参数请用 3.5 的 `PUT /api/config`。
 
 ## 4. Bucket 与 Project

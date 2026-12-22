@@ -31,8 +31,10 @@ class ServerStartupConfigTest {
         assertEquals("localhost", plan.host());
         assertEquals(4122, plan.port());
         assertFalse(plan.portExplicit());
+        assertEquals("", plan.baseUrl());
         assertEquals(4122, plan.defaultProperties().get("server.port"));
         assertEquals("localhost", plan.defaultProperties().get("server.address"));
+        assertFalse(plan.defaultProperties().containsKey("oss.base-url"));
         assertFalse(plan.defaultProperties().containsKey("spring.main.web-application-type"));
     }
 
@@ -82,6 +84,37 @@ class ServerStartupConfigTest {
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(environment);
 
         assertEquals(19090, plan.port());
+    }
+
+    @Test
+    void readsBaseUrlFromJsonAndMapsToProperty() throws IOException {
+        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"0.0.0.0\",\"port\":4122,"
+                + "\"base_url\":\"http://172.20.10.10:4122/\"}");
+
+        ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
+
+        assertEquals("http://172.20.10.10:4122", plan.baseUrl());
+        assertEquals("http://172.20.10.10:4122", plan.defaultProperties().get("oss.base-url"));
+    }
+
+    @Test
+    void bareBaseUrlUsesEffectivePort() throws IOException {
+        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"0.0.0.0\",\"port\":4122,"
+                + "\"base_url\":\"172.20.10.10\"}");
+        MockEnvironment environment = env().withProperty("OSS_PORT", "19090");
+
+        ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(environment);
+
+        assertEquals(19090, plan.port());
+        assertEquals("http://172.20.10.10:19090", plan.baseUrl());
+    }
+
+    @Test
+    void invalidBaseUrlInFileIsRejected() throws IOException {
+        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"localhost\",\"port\":4122,"
+                + "\"base_url\":\"ftp://bad\"}");
+
+        assertThrows(BizException.class, () -> ServerStartupConfig.resolve(env()));
     }
 
     @Test

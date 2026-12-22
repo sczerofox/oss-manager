@@ -30,6 +30,30 @@ class BaseUrlProviderTest {
     }
 
     @Test
+    void configuredBaseUrlOverridesListenAddressForAllLinks() {
+        BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "0.0.0.0")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.base-url", "http://172.20.10.10:4122/"));
+
+        assertEquals("http://172.20.10.10:4122", urls.baseUrl());
+        assertEquals("http://172.20.10.10:4122/api/file/preview/我的世界壁纸.mp4",
+                urls.filePreviewUrl("我的世界壁纸.mp4"));
+        assertEquals("http://172.20.10.10:4122/api/file/download/我的世界壁纸.mp4",
+                urls.fileDownloadUrl("我的世界壁纸.mp4"));
+    }
+
+    @Test
+    void bareBaseUrlAppendsConfiguredPort() {
+        BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "0.0.0.0")
+                .withProperty("server.port", "4222")
+                .withProperty("oss.base-url", "172.20.10.10"));
+
+        assertEquals("http://172.20.10.10:4222", urls.baseUrl());
+    }
+
+    @Test
     void defaultsToLocalhostAndPrefersLocalServerPort() {
         BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
                 .withProperty("local.server.port", "5000")

@@ -98,26 +98,31 @@ cd $dst
 
 ## 监听地址配置
 
-HTTP 监听开关、地址和端口保存在 `config/server.json`：
+HTTP 监听开关、监听地址与对外展示基地址保存在 `config/server.json`：
 
 ```json
 {
   "version": 1,
   "enabled": true,
   "host": "localhost",
-  "port": 4122
+  "port": 4122,
+  "base_url": ""
 }
 ```
 
 - `enabled=false` 时不创建 Web 容器，只完成数据根初始化，随后进程以退出码 `0` 退出，不提供 HTTP 服务；此时 IPC 管道也会随进程退出，不能靠关闭 HTTP 常驻；
 - `host=localhost` 只监听本机回环地址；改为 `0.0.0.0` 才监听所有网卡；支持 IPv4、IPv6 和主机名；
 - `port` 必须在 `1～65535` 之间；
-- 配置在**启动时读取**，修改后必须重启服务才生效；运行中的 `port` / `host` 在重启前保持不变；
+- `base_url`：对外拼接链接使用的基地址，默认空字符串；为空时回退为 `http://<生效 host>:<实际端口>`。支持两种写法：
+  - 完整地址：如 `http://172.20.10.10:4122`、`https://files.example.com/oss`（原样使用，末尾 `/` 自动去掉）；
+  - 裸主机/IP：如 `172.20.10.10` 或 `172.20.10.10:4122`，自动补 `http://`；未写端口时补 `config/server.json` 的 `port`（或生效端口）。
+  - 配置为 `0.0.0.0` 监听外部访问时，应把 `base_url` 设为机器可访问的实际地址（例如 `http://172.20.10.10:4122`），避免生成的链接是 `0.0.0.0:4122`；
+- 配置在**启动时读取**，修改后必须重启服务才生效；运行中的 `port` / `host` / `base_url` 在重启前保持不变；
 - 管理接口：
-  - `GET /api/config/server` 读取当前保存的配置，返回 `enabled`、`host`、`port`、`restart_required`；
-  - `PUT /api/config/server` 部分更新 `enabled` / `host` / `port`，至少传一个字段；保存后返回 `restart_required`；
+  - `GET /api/config/server` 读取当前保存的配置，返回 `enabled`、`host`、`port`、`base_url`、`restart_required`；
+  - `PUT /api/config/server` 部分更新 `enabled` / `host` / `port` / `base_url`，至少传一个字段；保存后返回 `restart_required`；
 - 端口优先级：显式 Spring `server.port`（例如 `--server.port=0`）> 环境变量 `OSS_PORT` > `config/server.json` 的 `port`；
-- 生成的 `preview_url` / `download_url` / 分享链接使用**生效的监听 host + 实际端口**；IPv6 地址会加方括号，默认是 `http://localhost:4122`；
+- 生成的 `preview_url` / `download_url` / 分享链接 / 头像预览链接 / `GET /api/system/status` 的 `base_url` **优先使用配置的 `base_url`**；未配置时使用生效的监听 host + 实际端口（IPv6 地址会加方括号，默认是 `http://localhost:4122`）；
 - `start.bat` 会读取 `config/server.json` 做端口占用检查和启动提示；`stop.bat` 的端口优先级为：脚本参数 > `OSS_PORT` > `config/server.json` > `4122`。
 
 ## 认证与令牌规则
@@ -323,8 +328,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | PUT | `/api/config/current` | 切换当前上下文 `{"bucket":"pet","project":"images"}` |
 | PUT | `/api/config/token-ttl` | 修改令牌有效期 `{"token_ttl_seconds":604800}` |
 | PUT | `/api/config/max-upload-size` | 修改普通文件 / URL 上传上限 `{"max_upload_size":"10MB"}` 或整数字节，1KB～100GB，立即生效 |
-| GET | `/api/config/server` | 读取监听配置与 `restart_required` |
-| PUT | `/api/config/server` | 部分修改监听配置 `{"enabled":true,"host":"localhost","port":4122}`，重启生效 |
+| GET | `/api/config/server` | 读取监听配置与 `restart_required`（含 `base_url`） |
+| PUT | `/api/config/server` | 部分修改监听/对外配置 `{"enabled":true,"host":"localhost","port":4122,"base_url":"http://172.20.10.10:4122"}`，重启生效 |
 | GET | `/api/bucket/list?page=1&size=10` | 桶分页列表（含各自 Project） |
 | POST | `/api/bucket/add` | 在默认库下创建 `{"name":"work"}`（自动规范小写） |
 | GET | `/api/bucket/info/{name}` | 单个 Bucket |
@@ -476,7 +481,7 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 | 配置 | 默认值 | 说明 |
 |---|---|---|
 | `oss.root` | `./` | 数据根；`start.bat` 传脚本目录 |
-| `config/server.json` | `enabled=true`、`host=localhost`、`port=4122` | HTTP 监听开关/地址/端口；启动时读取，修改后重启生效 |
+| `config/server.json` | `enabled=true`、`host=localhost`、`port=4122`、`base_url=""` | HTTP 监听开关/地址/端口与对外展示 `base_url`；启动时读取，修改后重启生效；`base_url` 为空时回退 `host:port` |
 | `config/config.json` 的 `max_upload_size` | `52428800`（50 MB） | 普通文件 / URL 上传上限；通过 `PUT /api/config/max-upload-size` 修改后立即生效，范围 1KB～100GB |
 | `server.port` | 由 `config/server.json` 的 `port` 决定 | 显式设置时优先级最高；否则环境变量 `OSS_PORT` 可覆盖 `server.json` 的端口 |
 | `oss.ipc.enabled` | `true` | 是否启动本机 IPC 命名管道；仅 Windows；非 Windows 自动跳过；测试中默认关闭 |

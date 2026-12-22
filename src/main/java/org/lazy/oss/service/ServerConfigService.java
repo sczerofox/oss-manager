@@ -7,5 +7,5 @@ public interface ServerConfigService {
 
     ServerConfigVO get();
 
-    ServerConfigVO update(Boolean enabled, String host, Integer port);
+    ServerConfigVO update(Boolean enabled, String host, Integer port, String baseUrl);
 }
