@@ -31,9 +31,11 @@ class ServerStartupConfigTest {
         assertEquals("localhost", plan.host());
         assertEquals(4122, plan.port());
         assertFalse(plan.portExplicit());
+        assertEquals("0.0.0.0", plan.ipAddress());
         assertEquals("", plan.baseUrl());
         assertEquals(4122, plan.defaultProperties().get("server.port"));
         assertEquals("localhost", plan.defaultProperties().get("server.address"));
+        assertEquals("0.0.0.0", plan.defaultProperties().get("oss.ip-address"));
         assertFalse(plan.defaultProperties().containsKey("oss.base-url"));
         assertFalse(plan.defaultProperties().containsKey("spring.main.web-application-type"));
     }
@@ -84,6 +86,37 @@ class ServerStartupConfigTest {
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(environment);
 
         assertEquals(19090, plan.port());
+    }
+
+    @Test
+    void readsIpAddressFromJsonAndMapsToProperty() throws IOException {
+        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"0.0.0.0\",\"port\":4122,"
+                + "\"ip_address\":\" 172.20.10.10 \"}");
+
+        ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
+
+        assertEquals("172.20.10.10", plan.ipAddress());
+        assertEquals("172.20.10.10", plan.defaultProperties().get("oss.ip-address"));
+    }
+
+    @Test
+    void blankIpAddressInJsonFallsBackToHost() throws IOException {
+        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"localhost\",\"port\":4122,"
+                + "\"ip_address\":\"\"}");
+
+        ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
+
+        assertEquals("", plan.ipAddress());
+        assertFalse(plan.defaultProperties().containsKey("oss.ip-address"));
+    }
+
+    @Test
+    void invalidIpAddressInFileIsRejected() throws IOException {
+        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"localhost\",\"port\":4122,"
+                + "\"ip_address\":\"http://bad\"}");
+
+        BizException error = assertThrows(BizException.class, () -> ServerStartupConfig.resolve(env()));
+        assertTrue(error.getMessage().contains("ip_address"));
     }
 
     @Test

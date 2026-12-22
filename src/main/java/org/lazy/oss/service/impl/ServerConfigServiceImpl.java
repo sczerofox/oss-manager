@@ -29,10 +29,12 @@ public class ServerConfigServiceImpl implements ServerConfigService {
     }
 
     @Override
-    public ServerConfigVO update(Boolean enabled, String host, Integer port, String baseUrl) {
-        if (enabled == null && host == null && port == null && baseUrl == null) {
+    public ServerConfigVO update(Boolean enabled, String host, Integer port,
+                                 String ipAddress, String baseUrl) {
+        if (enabled == null && host == null && port == null
+                && ipAddress == null && baseUrl == null) {
             throw new BizException(ErrorCode.INVALID_ARGUMENT,
-                    "enabled、host、port、base_url 至少提供一个");
+                    "enabled、host、port、ip_address、base_url 至少提供一个");
         }
         ServerEntity current = repository.load();
         boolean nextEnabled = enabled == null ? current.enabled() : enabled;
@@ -45,9 +47,12 @@ public class ServerConfigServiceImpl implements ServerConfigService {
             }
             nextPort = port;
         }
+        String nextIpAddress = ipAddress == null ? current.ipAddress()
+                : HostUtils.validateIpAddress(ipAddress);
         String nextBaseUrl = baseUrl == null ? current.baseUrl()
                 : BaseUrlUtils.normalize(baseUrl, nextPort);
-        ServerEntity updated = new ServerEntity(1, nextEnabled, nextHost, nextPort, nextBaseUrl);
+        ServerEntity updated = new ServerEntity(1, nextEnabled, nextHost, nextPort,
+                nextIpAddress, nextBaseUrl);
         if (!updated.equals(current)) {
             repository.save(updated);
         }
@@ -56,6 +61,6 @@ public class ServerConfigServiceImpl implements ServerConfigService {
 
     private ServerConfigVO view(ServerEntity current) {
         return new ServerConfigVO(current.enabled(), current.host(), current.port(),
-                current.baseUrl(), !current.equals(running));
+                current.ipAddress(), current.baseUrl(), !current.equals(running));
     }
 }

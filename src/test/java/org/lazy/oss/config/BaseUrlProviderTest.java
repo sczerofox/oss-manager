@@ -54,6 +54,45 @@ class BaseUrlProviderTest {
     }
 
     @Test
+    void ipAddressTakesPrecedenceOverBaseUrlAndHost() {
+        BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "0.0.0.0")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.ip-address", "172.20.10.10")
+                .withProperty("oss.base-url", "http://should-not-win:9999"));
+
+        assertEquals("172.20.10.10", urls.ipAddress());
+        assertEquals("http://172.20.10.10:4122", urls.baseUrl());
+        assertEquals("http://172.20.10.10:4122/api/file/download/我的世界壁纸.mp4",
+                urls.fileDownloadUrl("我的世界壁纸.mp4"));
+    }
+
+    @Test
+    void wildcardOrBlankIpFallsBackToHost() {
+        BaseUrlProvider wildcard = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "localhost")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.ip-address", "0.0.0.0"));
+        BaseUrlProvider blank = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "localhost")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.ip-address", "  "));
+
+        assertEquals("http://localhost:4122", wildcard.baseUrl());
+        assertEquals("http://localhost:4122", blank.baseUrl());
+    }
+
+    @Test
+    void ipv6IpAddressIsBracketed() {
+        BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "0.0.0.0")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.ip-address", "::1"));
+
+        assertEquals("http://[::1]:4122", urls.baseUrl());
+    }
+
+    @Test
     void defaultsToLocalhostAndPrefersLocalServerPort() {
         BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
                 .withProperty("local.server.port", "5000")

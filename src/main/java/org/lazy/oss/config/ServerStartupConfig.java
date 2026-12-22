@@ -25,7 +25,7 @@ public final class ServerStartupConfig {
     }
 
     public record Plan(Path root, boolean enabled, String host, int port, boolean portExplicit,
-                       String baseUrl) {
+                       String ipAddress, String baseUrl) {
 
         public Map<String, Object> defaultProperties() {
             Map<String, Object> defaults = new LinkedHashMap<>();
@@ -33,6 +33,9 @@ public final class ServerStartupConfig {
                 defaults.put("server.port", port);
             }
             defaults.put("server.address", host);
+            if (ipAddress != null && !ipAddress.isBlank()) {
+                defaults.put(BaseUrlProvider.IP_ADDRESS_PROPERTY, ipAddress);
+            }
             if (baseUrl != null && !baseUrl.isBlank()) {
                 defaults.put(BaseUrlProvider.BASE_URL_PROPERTY, baseUrl);
             }
@@ -62,8 +65,10 @@ public final class ServerStartupConfig {
                 port = parsePort(ossPort);
             }
         }
+        String ipAddress = HostUtils.validateIpAddress(server.ipAddress());
         String baseUrl = BaseUrlUtils.normalize(server.baseUrl(), port);
-        return new Plan(root, server.enabled(), server.host(), port, portExplicit, baseUrl);
+        return new Plan(root, server.enabled(), server.host(), port, portExplicit,
+                ipAddress, baseUrl);
     }
 
     public static ServerEntity load(Path serverFile) {
@@ -72,7 +77,8 @@ public final class ServerStartupConfig {
         }
         ServerEntity entity = new JsonStorage().read(serverFile, ServerEntity.class).normalized();
         return new ServerEntity(entity.version(), entity.enabled(),
-                HostUtils.validateHost(entity.host()), entity.port(), entity.baseUrl());
+                HostUtils.validateHost(entity.host()), entity.port(),
+                HostUtils.validateIpAddress(entity.ipAddress()), entity.baseUrl());
     }
 
     private static int parsePort(String raw) {

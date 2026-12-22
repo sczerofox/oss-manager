@@ -22,17 +22,19 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 配置 base_url 后，文件预览/下载、分享链接与系统状态都使用对外基地址，而不是监听地址 0.0.0.0。 */
+/** 配置 ip_address 后，文件预览/下载、分享链接与系统状态都使用 http://ip_address:port，优先于 base_url 与监听地址。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class BaseUrlApiTest {
 
     private static final Path ROOT = createRoot();
-    private static final String PUBLIC_BASE = "http://172.20.10.10:4122";
+    private static final String PUBLIC_IP = "172.20.10.10";
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("oss.root", ROOT::toString);
-        registry.add("oss.base-url", () -> PUBLIC_BASE + "/");
+        registry.add("oss.ip-address", () -> PUBLIC_IP);
+        // 故意设置不同的 base_url，验证 ip_address 优先
+        registry.add("oss.base-url", () -> "http://base-url-should-not-win:9999");
     }
 
     private static Path createRoot() {
@@ -50,11 +52,12 @@ class BaseUrlApiTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @Test
-    void fileShareAndStatusLinksUseConfiguredBaseUrl() throws Exception {
+    void fileShareAndStatusLinksUseConfiguredIpAddress() throws Exception {
         String token = TestAuth.token(client, mapper, port);
+        String publicBase = "http://" + PUBLIC_IP + ":" + port;
 
         JsonNode status = json(send("GET", "/api/system/status", null, token)).path("data");
-        assertEquals(PUBLIC_BASE, status.path("base_url").asString());
+        assertEquals(publicBase, status.path("base_url").asString());
         assertEquals("localhost", status.path("host").asString());
         assertEquals(port, status.path("port").asInt());
 
@@ -62,11 +65,11 @@ class BaseUrlApiTest {
                 token);
         assertEquals(200, uploaded.statusCode(), uploaded.body());
         JsonNode file = json(uploaded).path("data");
-        assertEquals(PUBLIC_BASE + "/api/file/preview/base.txt", file.path("preview_url").asString());
-        assertEquals(PUBLIC_BASE + "/api/file/download/base.txt", file.path("download_url").asString());
+        assertEquals(publicBase + "/api/file/preview/base.txt", file.path("preview_url").asString());
+        assertEquals(publicBase + "/api/file/download/base.txt", file.path("download_url").asString());
 
         HttpResponse<String> info = send("GET", "/api/file/info/base.txt", null, token);
-        assertEquals(PUBLIC_BASE + "/api/file/download/base.txt",
+        assertEquals(publicBase + "/api/file/download/base.txt",
                 json(info).path("data").path("download_url").asString());
 
         HttpResponse<String> shared = send("POST", "/api/share/add",
@@ -75,8 +78,8 @@ class BaseUrlApiTest {
         assertEquals(200, shared.statusCode(), shared.body());
         JsonNode share = json(shared).path("data");
         String shareUrl = share.path("share_url").asString();
-        assertTrue(shareUrl.startsWith(PUBLIC_BASE + "/api/share/s/"), shareUrl);
-        assertEquals(PUBLIC_BASE + "/api/share/s/" + share.path("token").asString(), shareUrl);
+        assertTrue(shareUrl.startsWith(publicBase + "/api/share/s/"), shareUrl);
+        assertEquals(publicBase + "/api/share/s/" + share.path("token").asString(), shareUrl);
 
         JsonNode shares = json(send("GET", "/api/share/list?page=1&size=10", null, token)).path("data");
         assertEquals(shareUrl, shares.path("records").get(0).path("share_url").asString());

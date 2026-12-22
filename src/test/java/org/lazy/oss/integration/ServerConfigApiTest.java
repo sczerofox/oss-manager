@@ -58,17 +58,20 @@ class ServerConfigApiTest {
         assertTrue(initial.path("enabled").asBoolean());
         assertEquals("localhost", initial.path("host").asString());
         assertEquals(4122, initial.path("port").asInt());
+        assertEquals("0.0.0.0", initial.path("ip_address").asString());
         assertEquals("", initial.path("base_url").asString());
         assertFalse(initial.path("restart_required").asBoolean());
 
         HttpResponse<String> updated = send("PUT", "/api/config/server",
                 "{\"host\":\"127.0.0.1\",\"port\":4222,"
+                        + "\"ip_address\":\"172.20.10.10\","
                         + "\"base_url\":\"http://172.20.10.10:4222/\"}", token);
         assertEquals(200, updated.statusCode(), updated.body());
         JsonNode data = json(updated).path("data");
         assertTrue(data.path("enabled").asBoolean());
         assertEquals("127.0.0.1", data.path("host").asString());
         assertEquals(4222, data.path("port").asInt());
+        assertEquals("172.20.10.10", data.path("ip_address").asString());
         assertEquals("http://172.20.10.10:4222", data.path("base_url").asString());
         assertTrue(data.path("restart_required").asBoolean());
 
@@ -76,6 +79,7 @@ class ServerConfigApiTest {
                 StandardCharsets.UTF_8));
         assertEquals("127.0.0.1", stored.path("host").asString());
         assertEquals(4222, stored.path("port").asInt());
+        assertEquals("172.20.10.10", stored.path("ip_address").asString());
         assertEquals("http://172.20.10.10:4222", stored.path("base_url").asString());
 
         JsonNode status = json(send("GET", "/api/system/status", null, token)).path("data");
@@ -102,9 +106,26 @@ class ServerConfigApiTest {
                 ROOT.resolve("config/server.json"), StandardCharsets.UTF_8)).path("base_url").asString(),
                 "失败的 base_url 更新不能写盘");
 
+        HttpResponse<String> badIpAddress = send("PUT", "/api/config/server",
+                "{\"ip_address\":\"http://bad\"}", token);
+        assertEquals(400, badIpAddress.statusCode(), badIpAddress.body());
+        assertEquals("OSS-001", json(badIpAddress).path("error").path("code").asString());
+        assertEquals("172.20.10.10", mapper.readTree(Files.readString(
+                ROOT.resolve("config/server.json"), StandardCharsets.UTF_8)).path("ip_address").asString(),
+                "失败的 ip_address 更新不能写盘");
+
+        JsonNode ipv6 = json(send("PUT", "/api/config/server",
+                "{\"ip_address\":\"[::1]\"}", token)).path("data");
+        assertEquals("::1", ipv6.path("ip_address").asString());
+
+        JsonNode cleared = json(send("PUT", "/api/config/server",
+                "{\"ip_address\":\"172.20.10.10\"}", token)).path("data");
+        assertEquals("172.20.10.10", cleared.path("ip_address").asString());
+
         JsonNode bare = json(send("PUT", "/api/config/server",
                 "{\"base_url\":\"172.20.10.10\"}", token)).path("data");
         assertEquals("http://172.20.10.10:4222", bare.path("base_url").asString());
+        assertEquals("172.20.10.10", bare.path("ip_address").asString());
 
         HttpResponse<String> empty = send("PUT", "/api/config/server", "{}", token);
         assertEquals(400, empty.statusCode(), empty.body());
@@ -115,6 +136,7 @@ class ServerConfigApiTest {
         assertFalse(disabled.path("enabled").asBoolean());
         assertEquals("127.0.0.1", disabled.path("host").asString());
         assertEquals(4222, disabled.path("port").asInt());
+        assertEquals("172.20.10.10", disabled.path("ip_address").asString());
         assertEquals("http://172.20.10.10:4222", disabled.path("base_url").asString());
         assertTrue(disabled.path("restart_required").asBoolean());
         assertFalse(mapper.readTree(Files.readString(ROOT.resolve("config/server.json"),

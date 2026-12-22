@@ -113,10 +113,11 @@ public class ConfigController {
     public ApiResponse updateServer(@RequestBody(required = false) UpdateServerConfigRequest request) {
         if (request == null) {
             throw new BizException(ErrorCode.INVALID_ARGUMENT,
-                    "enabled、host、port、base_url 至少提供一个");
+                    "enabled、host、port、ip_address、base_url 至少提供一个");
         }
         ServerConfigVO updated = serverConfigService.update(
-                request.enabled(), request.host(), request.port(), request.baseUrl());
+                request.enabled(), request.host(), request.port(),
+                request.ipAddress(), request.baseUrl());
         return ApiResponse.ok(updated);
     }
 }
