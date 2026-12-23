@@ -2,7 +2,6 @@ package org.lazy.oss.config;
 
 import org.lazy.oss.entity.ServerEntity;
 import org.lazy.oss.io.JsonStorage;
-import org.lazy.oss.util.BaseUrlUtils;
 import org.lazy.oss.util.HostUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.SimpleCommandLinePropertySource;
@@ -24,8 +23,7 @@ public final class ServerStartupConfig {
     private ServerStartupConfig() {
     }
 
-    public record Plan(Path root, boolean enabled, String host, int port, boolean portExplicit,
-                       String ipAddress, String baseUrl) {
+    public record Plan(Path root, boolean enabled, String host, int port, boolean portExplicit) {
 
         public Map<String, Object> defaultProperties() {
             Map<String, Object> defaults = new LinkedHashMap<>();
@@ -33,12 +31,6 @@ public final class ServerStartupConfig {
                 defaults.put("server.port", port);
             }
             defaults.put("server.address", host);
-            if (ipAddress != null && !ipAddress.isBlank()) {
-                defaults.put(BaseUrlProvider.IP_ADDRESS_PROPERTY, ipAddress);
-            }
-            if (baseUrl != null && !baseUrl.isBlank()) {
-                defaults.put(BaseUrlProvider.BASE_URL_PROPERTY, baseUrl);
-            }
             if (!enabled) {
                 defaults.put("spring.main.web-application-type", "none");
             }
@@ -65,10 +57,7 @@ public final class ServerStartupConfig {
                 port = parsePort(ossPort);
             }
         }
-        String ipAddress = HostUtils.validateIpAddress(server.ipAddress());
-        String baseUrl = BaseUrlUtils.deriveBaseUrl(server.host(), port, ipAddress);
-        return new Plan(root, server.enabled(), server.host(), port, portExplicit,
-                ipAddress, baseUrl);
+        return new Plan(root, server.enabled(), server.host(), port, portExplicit);
     }
 
     public static ServerEntity load(Path serverFile) {
@@ -77,8 +66,7 @@ public final class ServerStartupConfig {
         }
         ServerEntity entity = new JsonStorage().read(serverFile, ServerEntity.class).normalized();
         return new ServerEntity(entity.version(), entity.enabled(),
-                HostUtils.validateHost(entity.host()), entity.port(),
-                HostUtils.validateIpAddress(entity.ipAddress()), entity.baseUrl());
+                HostUtils.validateHost(entity.host()), entity.port());
     }
 
     private static int parsePort(String raw) {

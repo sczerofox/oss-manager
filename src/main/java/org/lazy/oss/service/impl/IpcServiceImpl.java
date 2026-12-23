@@ -383,8 +383,7 @@ public class IpcServiceImpl implements IpcService {
 
     private Object updateServer(JsonNode args) {
         return serverConfigService.update(optionalBoolean(args, "enabled"),
-                optionalText(args, "host"), optionalInt(args, "port"),
-                optionalText(args, "ip_address"), optionalText(args, "base_url"));
+                optionalText(args, "host"), optionalInt(args, "port"));
     }
 
     private Path localSource(String source) {

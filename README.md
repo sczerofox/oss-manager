@@ -98,34 +98,26 @@ cd $dst
 
 ## 监听地址配置
 
-HTTP 监听开关、监听地址与对外展示基地址保存在 `config/server.json`：
+HTTP 监听开关、地址和端口保存在 `config/server.json`：
 
 ```json
 {
   "version": 1,
   "enabled": true,
   "host": "localhost",
-  "port": 4122,
-  "ip_address": "0.0.0.0",
-  "base_url": "http://0.0.0.0:4122"
+  "port": 4122
 }
 ```
 
 - `enabled=false` 时不创建 Web 容器，只完成数据根初始化，随后进程以退出码 `0` 退出，不提供 HTTP 服务；此时 IPC 管道也会随进程退出，不能靠关闭 HTTP 常驻；
 - `host=localhost` 只监听本机回环地址；改为 `0.0.0.0` 才监听所有网卡；支持 IPv4、IPv6 和主机名；
 - `port` 必须在 `1～65535` 之间；
-- `ip_address`：对外地址，默认 `0.0.0.0`；支持 IPv4、IPv6（可带方括号，保存时去掉）与主机名，非法值启动/保存时报错；空字符串表示使用 `host`；
-- `base_url`：**自动生成字段**，等于 `http://<ip_address>:<port>`；`ip_address` 为空字符串时等于 `http://<host>:<port>`。数据根初始化时默认写入 `http://0.0.0.0:4122`，服务启动、通过接口修改配置后会自动按最新值重写，**不支持手动修改**（`PUT /api/config/server` 传 `base_url` 且无其他字段返回 `400 OSS-001`）；
-- 配置在**启动时读取**，修改后必须重启服务才生效；运行中的 `port` / `host` / `ip_address` / `base_url` 在重启前保持不变；
+- 配置在**启动时读取**，修改后必须重启服务才生效；运行中的 `port` / `host` 在重启前保持不变；
 - 管理接口：
-  - `GET /api/config/server` 读取当前保存的配置，返回 `enabled`、`host`、`port`、`ip_address`、`base_url`、`restart_required`；
-  - `PUT /api/config/server` 部分更新 `enabled` / `host` / `port` / `ip_address`，至少传一个字段；保存后返回 `restart_required`，`base_url` 自动同步；
+  - `GET /api/config/server` 读取当前保存的配置，返回 `enabled`、`host`、`port`、`restart_required`；
+  - `PUT /api/config/server` 部分更新 `enabled` / `host` / `port`，至少传一个字段；保存后返回 `restart_required`；
 - 端口优先级：显式 Spring `server.port`（例如 `--server.port=0`）> 环境变量 `OSS_PORT` > `config/server.json` 的 `port`；
-- 运行时生成的 `preview_url` / `download_url` / 分享链接 / 头像预览链接 / `GET /api/system/status` 的 `base_url`：
-  - 优先取 `ip_address`（非空且非 `0.0.0.0` / `::`）拼成 `http://<ip_address>:<实际端口>`；
-  - 为空或通配时取监听 `host`（非空且非通配）拼成 `http://<host>:<实际端口>`（所以默认 `host=localhost` 时实际链接为 `http://localhost:4122`）；
-  - 两者都是通配时回退 `base_url`（非通配时），最后兜底 `http://<host>:<实际端口>`；
-  - `host=0.0.0.0` 对外监听时应把 `ip_address` 设为机器可访问的实际地址（如 `172.20.10.10`），`base_url` 会自动变为 `http://172.20.10.10:4122`，避免生成的链接是 `0.0.0.0:4122`；IPv6 地址会加方括号；
+- 生成的 `preview_url` / `download_url` / 分享链接使用**生效的监听 host + 实际端口**；IPv6 地址会加方括号，默认是 `http://localhost:4122`；
 - `start.bat` 会读取 `config/server.json` 做端口占用检查和启动提示；`stop.bat` 的端口优先级为：脚本参数 > `OSS_PORT` > `config/server.json` > `4122`。
 
 ## 认证与令牌规则
@@ -331,8 +323,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | PUT | `/api/config/current` | 切换当前上下文 `{"bucket":"pet","project":"images"}` |
 | PUT | `/api/config/token-ttl` | 修改令牌有效期 `{"token_ttl_seconds":604800}` |
 | PUT | `/api/config/max-upload-size` | 修改普通文件 / URL 上传上限 `{"max_upload_size":"10MB"}` 或整数字节，1KB～100GB，立即生效 |
-| GET | `/api/config/server` | 读取监听配置与 `restart_required`（含 `ip_address` 与自动生成的 `base_url`） |
-| PUT | `/api/config/server` | 部分修改监听/对外配置 `{"enabled":true,"host":"localhost","port":4122,"ip_address":"172.20.10.10"}`（`base_url` 自动生成），重启生效 |
+| GET | `/api/config/server` | 读取监听配置与 `restart_required` |
+| PUT | `/api/config/server` | 部分修改监听配置 `{"enabled":true,"host":"localhost","port":4122}`，重启生效 |
 | GET | `/api/bucket/list?page=1&size=10` | 桶分页列表（含各自 Project） |
 | POST | `/api/bucket/add` | 在默认库下创建 `{"name":"work"}`（自动规范小写） |
 | GET | `/api/bucket/info/{name}` | 单个 Bucket |
@@ -484,7 +476,7 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 | 配置 | 默认值 | 说明 |
 |---|---|---|
 | `oss.root` | `./` | 数据根；`start.bat` 传脚本目录 |
-| `config/server.json` | `enabled=true`、`host=localhost`、`port=4122`、`ip_address=0.0.0.0`、`base_url="http://0.0.0.0:4122"` | HTTP 监听开关/地址/端口与对外地址；启动时读取，修改后重启生效；`base_url` 自动等于 `http://ip_address:port`（`ip_address` 为空用 `host`），运行时链接优先 `ip_address`（非通配），否则 `host`（非通配） |
+| `config/server.json` | `enabled=true`、`host=localhost`、`port=4122` | HTTP 监听开关/地址/端口；启动时读取，修改后重启生效 |
 | `config/config.json` 的 `max_upload_size` | `52428800`（50 MB） | 普通文件 / URL 上传上限；通过 `PUT /api/config/max-upload-size` 修改后立即生效，范围 1KB～100GB |
 | `server.port` | 由 `config/server.json` 的 `port` 决定 | 显式设置时优先级最高；否则环境变量 `OSS_PORT` 可覆盖 `server.json` 的端口 |
 | `oss.ipc.enabled` | `true` | 是否启动本机 IPC 命名管道；仅 Windows；非 Windows 自动跳过；测试中默认关闭 |
