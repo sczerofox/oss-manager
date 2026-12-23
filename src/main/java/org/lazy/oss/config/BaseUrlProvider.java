@@ -5,10 +5,18 @@ import org.lazy.oss.util.HostUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+
 /**
- * 对外展示的基地址：优先使用 config/server.json 的 ip_address（启动时映射为 oss.ip-address），
- * 拼成 {@code http://ip_address:port}；ip_address 为空或通配地址（0.0.0.0 / ::）时依次回退
- * base_url 与「监听地址 + 实际监听端口」。文件 URL 直接使用原始文件名，不做百分号编码。
+ * 对外展示的基地址（运行时拼接）：
+ * <ol>
+ *   <li>ip_address 非空且非通配（0.0.0.0 / ::）→ {@code http://ip_address:port}</li>
+ *   <li>否则监听 host 非空且非通配 → {@code http://host:port}</li>
+ *   <li>否则使用配置的 base_url（非通配时）</li>
+ *   <li>最后兜底为 {@code http://host:port}</li>
+ * </ol>
+ * config/server.json 中的 base_url 字段为派生展示值（http://ip_address:port，ip_address 为空用 host）。
+ * 文件 URL 直接使用原始文件名，不做百分号编码。
  *
  * <p>中文、空格等字符原样放进 URL；客户端（浏览器 / Postman / curl）会自动编码，
  * 服务端由 Spring/Tomcat 解码后再按文件名定位，jar 内部也做了兜底解码。</p>
@@ -38,24 +46,28 @@ public class BaseUrlProvider {
 
     public String baseUrl() {
         String ip = ipAddress();
-        if (!ip.isEmpty() && !isWildcard(ip)) {
+        if (!ip.isEmpty() && !HostUtils.isWildcardHost(ip)) {
             return "http://" + HostUtils.urlHost(ip) + ":" + port();
+        }
+        String listenHost = host();
+        if (!listenHost.isEmpty() && !HostUtils.isWildcardHost(listenHost)) {
+            return "http://" + HostUtils.urlHost(listenHost) + ":" + port();
         }
         String configured = BaseUrlUtils.normalize(
                 environment.getProperty(BASE_URL_PROPERTY), port());
-        if (!configured.isBlank()) {
+        if (!configured.isBlank() && !isWildcardUrl(configured)) {
             return configured;
         }
-        return "http://" + HostUtils.urlHost(host()) + ":" + port();
+        return "http://" + HostUtils.urlHost(listenHost.isEmpty() ? "localhost" : listenHost)
+                + ":" + port();
     }
 
-    /** 0.0.0.0 / :: 等通配地址不是可访问的对外地址，视为未指定。 */
-    private static boolean isWildcard(String ip) {
-        String value = ip.startsWith("[") && ip.endsWith("]")
-                ? ip.substring(1, ip.length() - 1) : ip;
-        return "0.0.0.0".equals(value)
-                || "::".equals(value)
-                || "0:0:0:0:0:0:0:0".equals(value);
+    private static boolean isWildcardUrl(String url) {
+        try {
+            return HostUtils.isWildcardHost(URI.create(url).getHost());
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     public String filePreviewUrl(String fileName) {

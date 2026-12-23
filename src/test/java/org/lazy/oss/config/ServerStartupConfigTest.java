@@ -32,11 +32,11 @@ class ServerStartupConfigTest {
         assertEquals(4122, plan.port());
         assertFalse(plan.portExplicit());
         assertEquals("0.0.0.0", plan.ipAddress());
-        assertEquals("", plan.baseUrl());
+        assertEquals("http://0.0.0.0:4122", plan.baseUrl());
         assertEquals(4122, plan.defaultProperties().get("server.port"));
         assertEquals("localhost", plan.defaultProperties().get("server.address"));
         assertEquals("0.0.0.0", plan.defaultProperties().get("oss.ip-address"));
-        assertFalse(plan.defaultProperties().containsKey("oss.base-url"));
+        assertEquals("http://0.0.0.0:4122", plan.defaultProperties().get("oss.base-url"));
         assertFalse(plan.defaultProperties().containsKey("spring.main.web-application-type"));
     }
 
@@ -97,6 +97,8 @@ class ServerStartupConfigTest {
 
         assertEquals("172.20.10.10", plan.ipAddress());
         assertEquals("172.20.10.10", plan.defaultProperties().get("oss.ip-address"));
+        assertEquals("http://172.20.10.10:4122", plan.baseUrl());
+        assertEquals("http://172.20.10.10:4122", plan.defaultProperties().get("oss.base-url"));
     }
 
     @Test
@@ -108,6 +110,7 @@ class ServerStartupConfigTest {
 
         assertEquals("", plan.ipAddress());
         assertFalse(plan.defaultProperties().containsKey("oss.ip-address"));
+        assertEquals("http://localhost:4122", plan.baseUrl());
     }
 
     @Test
@@ -120,9 +123,9 @@ class ServerStartupConfigTest {
     }
 
     @Test
-    void readsBaseUrlFromJsonAndMapsToProperty() throws IOException {
+    void staleBaseUrlInJsonIsRecomputedFromIpAddressAndPort() throws IOException {
         writeJson("{\"version\":1,\"enabled\":true,\"host\":\"0.0.0.0\",\"port\":4122,"
-                + "\"base_url\":\"http://172.20.10.10:4122/\"}");
+                + "\"ip_address\":\"172.20.10.10\",\"base_url\":\"http://old.example.com:1/\"}");
 
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
 
@@ -131,9 +134,9 @@ class ServerStartupConfigTest {
     }
 
     @Test
-    void bareBaseUrlUsesEffectivePort() throws IOException {
+    void derivedBaseUrlUsesEffectiveOssPort() throws IOException {
         writeJson("{\"version\":1,\"enabled\":true,\"host\":\"0.0.0.0\",\"port\":4122,"
-                + "\"base_url\":\"172.20.10.10\"}");
+                + "\"ip_address\":\"172.20.10.10\"}");
         MockEnvironment environment = env().withProperty("OSS_PORT", "19090");
 
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(environment);
@@ -143,11 +146,13 @@ class ServerStartupConfigTest {
     }
 
     @Test
-    void invalidBaseUrlInFileIsRejected() throws IOException {
+    void invalidStoredBaseUrlIsIgnoredBecauseItIsDerived() throws IOException {
         writeJson("{\"version\":1,\"enabled\":true,\"host\":\"localhost\",\"port\":4122,"
-                + "\"base_url\":\"ftp://bad\"}");
+                + "\"ip_address\":\"\",\"base_url\":\"ftp://bad\"}");
 
-        assertThrows(BizException.class, () -> ServerStartupConfig.resolve(env()));
+        ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
+
+        assertEquals("http://localhost:4122", plan.baseUrl());
     }
 
     @Test

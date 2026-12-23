@@ -74,7 +74,7 @@ class DataRootServiceTest {
         assertTrue(readJson("data/big-file.json").has("last_id"));
         assertTrue(readJson("config/server.json").path("enabled").asBoolean());
         assertEquals("0.0.0.0", readJson("config/server.json").path("ip_address").asString());
-        assertEquals("", readJson("config/server.json").path("base_url").asString());
+        assertEquals("http://0.0.0.0:4122", readJson("config/server.json").path("base_url").asString());
     }
 
     @Test

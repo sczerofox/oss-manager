@@ -66,6 +66,19 @@ public final class HostUtils {
         return host;
     }
 
+    /** 通配/不可直接访问的地址：0.0.0.0、:: 及其展开形式。 */
+    public static boolean isWildcardHost(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        String host = raw.trim();
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        return "0.0.0.0".equals(host) || "::".equals(host) || "::0".equals(host)
+                || "0:0:0:0:0:0:0:0".equals(host);
+    }
+
     /**
      * 校验对外展示的 ip_address：空字符串表示回退监听 host；非空必须是合法 IP 或主机名。
      * 返回值已去掉首尾空白（IPv6 去掉方括号）。

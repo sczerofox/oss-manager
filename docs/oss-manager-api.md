@@ -457,7 +457,7 @@ X-OSS-Token: <token>
     "host": "localhost",
     "port": 4122,
     "ip_address": "0.0.0.0",
-    "base_url": "",
+    "base_url": "http://0.0.0.0:4122",
     "restart_required": false
   }
 }
@@ -472,23 +472,23 @@ Content-Type: application/json
   "enabled": true,
   "host": "0.0.0.0",
   "port": 4122,
-  "ip_address": "172.20.10.10",
-  "base_url": ""
+  "ip_address": "172.20.10.10"
 }
 ```
 
-- 部分更新 `config/server.json`；`enabled` / `host` / `port` / `ip_address` / `base_url` 至少提供一个，空对象返回 `400 OSS-001`。
+- 部分更新 `config/server.json`；`enabled` / `host` / `port` / `ip_address` 至少提供一个，空对象返回 `400 OSS-001`。
 - `enabled`：布尔值，是否启用 HTTP 服务；`enabled=false` 时下次启动不创建 Web 容器、进程直接退出。
 - `host`：监听地址（首尾空白会被去掉），支持 `localhost`、主机名、IPv4、IPv6（可带方括号，保存时去掉方括号）；不支持协议前缀、路径、端口等；非法返回 `400 OSS-001`。
 - `port`：整数，范围 `1 ~ 65535`；非法返回 `400 OSS-001`。
-- `ip_address`：**对外拼接链接优先使用的 IP**，默认 `"0.0.0.0"`。生效时基地址为 `http://<ip_address>:<port>`（如 `"172.20.10.10"` + 端口 `4122` → `http://172.20.10.10:4122`）。
-  - 优先级最高：`ip_address`（非空且非通配）> `base_url` > 监听 `host` + 实际端口；
-  - 空字符串 `""`、`0.0.0.0`、`::` 表示未指定，回退 `base_url`，再回退监听 `host:port`；
-  - 支持 IPv4、IPv6（可带方括号，保存时去掉方括号）与主机名；不支持协议前缀、端口、路径等；非法值返回 `400 OSS-001` 且不写盘。
-- `base_url`：**显式对外基地址**（`ip_address` 未指定时生效），默认 `""`；为空时回退为 `http://<生效 host>:<实际端口>`。支持两种写法：
-  - 完整地址：`http://172.20.10.10:4122`、`https://files.example.com/oss`（协议只支持 `http/https`，末尾 `/` 自动去掉，不支持用户名密码、查询串、`#` 片段）；保存后返回规范化形式；
-  - 裸主机/IP：`172.20.10.10` 或 `172.20.10.10:4122`，自动补 `http://`；未写端口时补 `port`（同一次更新改 port 时按新 port 拼接）；
-  - 非法格式返回 `400 OSS-001` 且不写盘。当 `host=0.0.0.0` 对外监听时，应设置 `ip_address`（如 `"172.20.10.10"`）或 `base_url`（如 `http://172.20.10.10:4122`）。
+- `ip_address`：**对外展示地址**，默认 `"0.0.0.0"`；支持 IPv4、IPv6（可带方括号，保存时去掉方括号）与主机名；不支持协议前缀、端口、路径等；非法值返回 `400 OSS-001` 且不写盘。空字符串 `""` 表示使用 `host`。
+- `base_url`：**自动生成的只读字段**，始终等于 `http://<ip_address>:<port>`；`ip_address` 为空字符串时等于 `http://<host>:<port>`。数据根初始化默认 `"http://0.0.0.0:4122"`；启动时及每次修改 `host` / `port` / `ip_address` 后自动重算并写回 `config/server.json`，`GET` 与 `PUT` 响应都返回最新派生值。
+  - 例如 `host=0.0.0.0`、`port=4122`、`ip_address=172.20.10.10` → `base_url` 自动变为 `"http://172.20.10.10:4122"`（不再为空）；
+  - 不支持直接修改：只在请求中传 `base_url`（无 `enabled/host/port/ip_address`）会返回 `400 OSS-001` 并提示修改 `ip_address`；和其他字段一起传时该字段被忽略。
+- 运行时链接拼接规则（`preview_url` / `download_url` / `share_url` / 头像 `avatar` / `status.base_url`，使用实际端口）：
+  1. `ip_address` 非空且非通配（`0.0.0.0`、`::`）→ `http://<ip_address>:<port>`；
+  2. 否则监听 `host` 非空且非通配 → `http://<host>:<port>`（默认 `host=localhost` 时即 `http://localhost:4122`）；
+  3. 两者均为通配时回退 `base_url`（非通配时），否则兜底 `http://<host>:<port>`。
+  - 所以 `host=0.0.0.0` 对外监听的服务器应把 `ip_address` 设为机器可访问地址（如 `"172.20.10.10"`），`base_url` 与运行时链接都会是 `http://172.20.10.10:4122`，不再出现 `0.0.0.0:4122`。
 - 新配置写入 `config/server.json` 后**需要重启服务**才生效；响应 `ServerConfigVO`：
 
 ```json
@@ -499,14 +499,14 @@ Content-Type: application/json
     "host": "0.0.0.0",
     "port": 4122,
     "ip_address": "172.20.10.10",
-    "base_url": "",
+    "base_url": "http://172.20.10.10:4122",
     "restart_required": true
   }
 }
 ```
 
 - `restart_required=true` 表示磁盘上的 `config/server.json` 与当前运行中的监听/对外配置不一致，重启后生效；重启前 `GET /api/system/status` 仍返回当前实际监听信息。
-- `ip_address` / `base_url` 生效后，以下所有对外链接都会使用它，而不是监听地址（例如不再出现 `0.0.0.0:4122`）：
+- `ip_address` / `base_url` 自动派生生效后（重启服务），以下所有对外链接都会使用它，而不是监听地址（例如不再出现 `0.0.0.0:4122`）：
   - 文件 `FileVO.preview_url` / `FileVO.download_url`（含普通文件、大文件、URL 上传返回）；
   - 分享 `ShareCreateVO.share_url` / `ShareVO.share_url`；
   - 头像 `avatar` 字段与上传响应中的预览链接；

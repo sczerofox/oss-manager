@@ -66,7 +66,7 @@ public final class ServerStartupConfig {
             }
         }
         String ipAddress = HostUtils.validateIpAddress(server.ipAddress());
-        String baseUrl = BaseUrlUtils.normalize(server.baseUrl(), port);
+        String baseUrl = BaseUrlUtils.deriveBaseUrl(server.host(), port, ipAddress);
         return new Plan(root, server.enabled(), server.host(), port, portExplicit,
                 ipAddress, baseUrl);
     }

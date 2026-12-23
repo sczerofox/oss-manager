@@ -21,6 +21,18 @@ public final class BaseUrlUtils {
     private BaseUrlUtils() {
     }
 
+    /**
+     * 按配置推导 base_url：ip_address 非空时为 {@code http://<ip_address>:<port>}，
+     * ip_address 为空时回退为 {@code http://<host>:<port>}（host 为空按 localhost）。
+     */
+    public static String deriveBaseUrl(String host, int port, String ipAddress) {
+        String ip = ipAddress == null ? "" : ipAddress.trim();
+        String authority = ip.isEmpty()
+                ? HostUtils.validateHost(host == null || host.isBlank() ? "localhost" : host)
+                : HostUtils.validateIpAddress(ip);
+        return "http://" + HostUtils.urlHost(authority) + ":" + port;
+    }
+
     public static String normalize(String raw, int serverPort) {
         if (raw == null || raw.isBlank()) {
             return "";

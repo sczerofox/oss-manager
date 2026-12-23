@@ -47,15 +47,15 @@ cat > config/server.json <<'EOF'
   "host": "0.0.0.0",
   "port": 4122,
   "ip_address": "172.20.10.10",
-  "base_url": ""
+  "base_url": "http://172.20.10.10:4122"
 }
 EOF
 # 校验配置文件
 cat config/server.json
 ```
 
-> `host=0.0.0.0` 只负责监听所有网卡；对外下载/预览/分享链接优先使用 `ip_address` 拼接成 `http://<ip_address>:<port>`（如 `172.20.10.10` → `http://172.20.10.10:4122`）。  
-> `ip_address` 为空、`0.0.0.0` 或 `::` 时回退 `base_url`，再回退监听 `host:port`；`base_url` 也可写完整地址 `http://172.20.10.10:4122` 或只写 `172.20.10.10`。修改后必须重启服务生效。
+> `host=0.0.0.0` 只负责监听所有网卡；对外下载/预览/分享链接使用 `ip_address` 拼成 `http://<ip_address>:<port>`（如 `172.20.10.10` → `http://172.20.10.10:4122`）。  
+> `base_url` 是自动生成的字段（等于 `http://<ip_address>:<port>`，`ip_address` 为空时用 `host`），启动或修改配置后服务会自动重算写回；手工填写可留空或与实际一致，重启后会被自动同步。修改后必须重启服务生效。
 
 ### 4. 防火墙放行4122端口
 

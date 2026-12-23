@@ -93,6 +93,27 @@ class BaseUrlProviderTest {
     }
 
     @Test
+    void wildcardIpAndWildcardBaseUrlFallBackToNonWildcardHost() {
+        BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "localhost")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.ip-address", "0.0.0.0")
+                .withProperty("oss.base-url", "http://0.0.0.0:4122"));
+
+        assertEquals("http://localhost:4122", urls.baseUrl());
+    }
+
+    @Test
+    void nonWildcardIpAddressBeatsWildcardHost() {
+        BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
+                .withProperty("server.address", "localhost")
+                .withProperty("server.port", "4122")
+                .withProperty("oss.ip-address", "172.20.10.10"));
+
+        assertEquals("http://172.20.10.10:4122", urls.baseUrl());
+    }
+
+    @Test
     void defaultsToLocalhostAndPrefersLocalServerPort() {
         BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment()
                 .withProperty("local.server.port", "5000")

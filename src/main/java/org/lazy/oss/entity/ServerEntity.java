@@ -7,8 +7,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 /**
  * config/server.json：HTTP 入口开关、监听地址、对外展示 IP 与基地址。
  *
- * <p>ip_address 默认 0.0.0.0（通配，视为未指定）；对外链接优先用它拼接
- * http://ip_address:port，为空或通配时回退 base_url，再回退监听 host:port。</p>
+ * <p>ip_address 默认 0.0.0.0；base_url 为派生字段，等于 http://<ip_address>:<port>
+ * （ip_address 为空时用 host），启动和保存配置时自动同步写回。</p>
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerEntity(int version, boolean enabled, String host, int port,
@@ -33,7 +33,7 @@ public record ServerEntity(int version, boolean enabled, String host, int port,
     }
 
     public static ServerEntity defaults() {
-        return new ServerEntity(1, true, "localhost", 4122, "0.0.0.0", "");
+        return new ServerEntity(1, true, "localhost", 4122, "0.0.0.0", "http://0.0.0.0:4122");
     }
 
     public ServerEntity normalized() {
@@ -41,7 +41,7 @@ public record ServerEntity(int version, boolean enabled, String host, int port,
         String normalizedHost = (host == null || host.isBlank()) ? defaults.host : host.trim();
         int normalizedPort = (port < 1 || port > 65535) ? defaults.port : port;
         String normalizedIpAddress = ipAddress == null ? defaults.ipAddress : ipAddress.trim();
-        String normalizedBaseUrl = baseUrl == null ? "" : baseUrl.trim();
+        String normalizedBaseUrl = baseUrl == null ? defaults.baseUrl() : baseUrl.trim();
         return new ServerEntity(1, enabled, normalizedHost, normalizedPort,
                 normalizedIpAddress, normalizedBaseUrl);
     }
