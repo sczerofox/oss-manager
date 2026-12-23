@@ -650,6 +650,7 @@ Content-Type: application/json
 - 服务端下载 `http/https` 来源并按普通文件入库，响应 `FileVO`。
 - 目标固定为**当前 Bucket + 当前 Project**，请求中的 `bucket` / `project` 字段会被忽略（即使传了）。
 - `file_name` 优先；为空时取 URL 路径最后一段（先做百分号解码）。
+- `file_name` 可以**不写扩展名**：服务端自动补全——先沿用 URL 路径最后一段的后缀；URL 无后缀（如 hash 链接）时按下载内容的文件头识别（如 JPEG → `.jpg`、PNG → `.png`、GIF → `.gif`、WEBP → `.webp`、PDF → `.pdf`、MP4 → `.mp4`、MP3 → `.mp3`、ZIP → `.zip` 等）；已带扩展名时原样保留，无法识别时保持原名。补全后的文件名同样参与同名冲突（`OSS-105`）与内容判重（`OSS-304`）。
 - 跟随重定向，但文件名仍取自请求中的 `url`。
 - 下载过程中按 `max_upload_size` 边写边校验，超限 `413 OSS-303`。
 - 错误：URL 非法 / 协议不支持 / 带用户名密码 → `400 OSS-300`；来源 HTTP 非 200、连接失败、长度不符、压缩编码非 identity → `502 OSS-301`；超时 → `504 OSS-302`。

@@ -151,6 +151,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
   服务端下载 `http://` / `https://` 来源后按普通文件入库（写入 `data/file.json`，ID 为 `oss-file-YYYYMMDD-N`）；
   目标固定为**当前 Bucket + 当前 Project**，请求里的 `bucket` / `project` 字段会被忽略；
   `file_name` 优先，留空时取请求 `url` 路径最后一段（先解码百分号，返回的 `preview_url` / `download_url` 仍保留原始文件名）；
+  `file_name` 可不写扩展名：优先沿用 URL 路径最后一段的后缀，URL 无后缀（如 hash 链接）时按下载内容的文件头自动识别并补全（如 JPEG → `.jpg`、PNG → `.png`；支持 jpg/png/gif/bmp/webp/wav/pdf/zip/gz/rar/7z/mp4/mp3/ogg/flac），无法识别时保持原名；
   跟随重定向，但文件名仍取自请求里的 `url`；下载大小边写边按 `max_upload_size` 判断，超限返回 `OSS-303`；
   来源非法 / 协议不支持 / 带用户名密码返回 `OSS-300`，HTTP 非 200、连接失败、下载长度不符或非 identity 压缩返回 `OSS-301`，超时返回 `OSS-302`；
   与普通上传共用内容判重（`OSS-304`）和同名冲突（`OSS-105`）规则；

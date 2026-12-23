@@ -147,6 +147,34 @@ class UrlUploadApiTest {
     }
 
     @Test
+    void explicitNameWithoutExtensionGetsUrlSuffix() throws Exception {
+        HttpResponse<String> response = postUrl(remoteBase + "/files/plain.dat", "只改名");
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode data = json(response).path("data");
+        assertEquals("只改名.dat", data.path("file_name").asString());
+        assertEquals(".dat", data.path("extension").asString());
+        assertTrue(Files.isRegularFile(ROOT.resolve("repository/pet/images/只改名.dat")));
+    }
+
+    @Test
+    void explicitNameWithoutExtensionGetsSuffixFromContentWhenUrlHasNoSuffix() throws Exception {
+        HttpResponse<String> response = postUrl(
+                remoteBase + "/blob/3c4acf25fafc8b66e8230f40", "我的世界壁纸001");
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode data = json(response).path("data");
+        assertEquals("我的世界壁纸001.jpg", data.path("file_name").asString());
+        assertEquals(".jpg", data.path("extension").asString());
+        assertEquals("image", data.path("file_type").asString());
+        assertEquals("http://localhost:" + port + "/api/file/preview/我的世界壁纸001.jpg",
+                data.path("preview_url").asString());
+        assertTrue(Files.isRegularFile(ROOT.resolve("repository/pet/images/我的世界壁纸001.jpg")));
+
+        JsonNode record = json(get("/api/file/info/我的世界壁纸001.jpg")).path("data");
+        assertEquals("我的世界壁纸001.jpg", record.path("file_name").asString());
+        assertEquals("image", record.path("file_type").asString());
+    }
+
+    @Test
     void downloadFailuresAndCompressedContentAreRejected() throws Exception {
         assertError(postUrl(remoteBase + "/fail", "failure.txt"), 502, "OSS-301");
         assertError(postUrl(remoteBase + "/gzip", "gzip.txt"), 502, "OSS-301");
@@ -304,6 +332,12 @@ class UrlUploadApiTest {
             respond(exchange, 200, "compressed".getBytes(StandardCharsets.UTF_8), "gzip");
             return;
         }
+        if (path.equals("/blob/3c4acf25fafc8b66e8230f40")) {
+            respond(exchange, 200, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0,
+                    0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00,
+                    0x00, 0x01, 0x00, 0x01, 0x00, 0x00}, null);
+            return;
+        }
         if (!path.startsWith("/files/")) {
             respond(exchange, 404, "not found".getBytes(StandardCharsets.UTF_8), null);
             return;
@@ -317,6 +351,7 @@ class UrlUploadApiTest {
             case "redirect.txt" -> "url redirect content".getBytes(StandardCharsets.UTF_8);
             case "dup.txt" -> "url duplicate content".getBytes(StandardCharsets.UTF_8);
             case "scope.txt" -> "url scope content".getBytes(StandardCharsets.UTF_8);
+            case "plain.dat" -> "url plain suffix content".getBytes(StandardCharsets.UTF_8);
             default -> null;
         };
         if (body == null) {

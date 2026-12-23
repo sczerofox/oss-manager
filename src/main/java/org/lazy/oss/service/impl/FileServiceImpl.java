@@ -118,9 +118,10 @@ public class FileServiceImpl implements FileService {
         String targetBucket = resolveBucket(null, config);
         String targetProject = resolveProject(targetBucket, null, config);
         URI source = UrlUtils.parseHttpUrl(url);
+        String urlName = UrlUtils.fileNameOf(source);
         String targetName = fileName == null ? "" : fileName.trim();
         if (targetName.isBlank()) {
-            targetName = UrlUtils.fileNameOf(source);
+            targetName = urlName;
         }
         NameUtils.validateFileName(targetName);
 
@@ -128,12 +129,34 @@ public class FileServiceImpl implements FileService {
                 ? config.maxUploadSize() : ConfigEntity.DEFAULT_MAX_UPLOAD_SIZE;
         FileStorage.StoredFile stored = remoteFileDownloader.download(source, maxBytes);
         try {
+            String finalName = appendInferredExtension(targetName, urlName, stored.path());
             return commitNormal(stored.path(), stored.size(), stored.md5(),
-                    targetBucket, targetProject, targetName, config.currentUser());
+                    targetBucket, targetProject, finalName, config.currentUser());
         } catch (RuntimeException e) {
             storage.deleteQuietly(stored.path());
             throw e;
         }
+    }
+
+    /**
+     * 文件名未带扩展名时自动补全：先沿用 URL 路径最后一段的后缀，
+     * URL 无后缀（如 hash 链接）时按下载内容的文件头魔数识别（如 JPEG → .jpg）；
+     * 都识别不出时保持原名。已带扩展名时原样返回。
+     */
+    private static String appendInferredExtension(String targetName, String urlName, Path storedPath) {
+        if (!FileTypeUtils.extensionOf(targetName).isEmpty()) {
+            return targetName;
+        }
+        String extension = FileTypeUtils.extensionOf(urlName);
+        if (extension.isEmpty()) {
+            extension = FileTypeUtils.sniffExtension(storedPath);
+        }
+        if (extension.isEmpty()) {
+            return targetName;
+        }
+        String resolved = targetName + extension;
+        NameUtils.validateFileName(resolved);
+        return resolved;
     }
 
     /** 普通文件入库的公共提交逻辑：判重、分配 ID、移动临时文件、写 file.json。 */
