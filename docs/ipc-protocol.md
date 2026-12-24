@@ -91,6 +91,7 @@ oss-manager-cli.exe                          # 进入交互式命令行
 | 删除非空 Bucket / Project | 同上 | 必须 `force=true` |
 | 删除文件 | `file.delete` | **没有 force 参数**，服务端不强制；CLI 自行确认 |
 | 批量删除文件 | `file.delete_batch` | 同上 |
+| 扫描当前项目目录导入文件 | `file.scan` | 需当前账号口令 `password` 确认 |
 | 恢复文件 | `trash.restore` | 不要求 force；同名目标存在会返回 `OSS-401` |
 | 恢复 Bucket / Project | `trash.restore` | 必须 `force=true`；目标存在时合并并覆盖同名文件 |
 | 永久删除回收站条目 | `trash.delete` | 必须 `force=true` |
@@ -118,7 +119,7 @@ oss-manager-cli.exe                          # 进入交互式命令行
 | `user` | `check`、`create`、`get`、`update password`、`login`、`token renew`、`reset` | `user.check`、`user.create`、`user.profile`、`user.update`/`user.password`、`user.login`、`user.token.renew`、`user.reset`/`user.delete` |
 | `bucket` | `list`、`create`、`get`、`use`、`delete` | `bucket.list`、`bucket.create`、`bucket.get`、`bucket.use`、`bucket.delete` |
 | `project` | `list`、`create`、`get`、`use`、`delete` | `project.list`、`project.create`、`project.get`、`project.use`、`project.delete` |
-| `file` | `upload`、`upload-url`、`upload-big`、`list`、`get`、`download`、`delete`、`delete-batch` | `file.upload`、`file.upload_url`、`file.upload_big`、`file.list`/`file.list_big`、`file.get`、`file.download`、`file.delete`、`file.delete_batch` |
+| `file` | `upload`、`upload-url`、`upload-big`、`list`、`get`、`download`、`delete`、`delete-batch` | `file.upload`、`file.upload_url`、`file.upload_big`、`file.list`/`file.list_big`、`file.get`、`file.download`、`file.delete`、`file.delete_batch`、`file.scan` |
 | `upload` | `start`、`status`、`resume`、`cancel`、`list`、`wait` | `bigfile.init`、`bigfile.status`、`bigfile.upload_chunk`、`bigfile.complete`、`bigfile.abort`、`bigfile.sessions` |
 | `trash` | `list`、`get`、`restore`、`delete`、`empty` | `trash.list`、`trash.get`、`trash.restore`、`trash.delete`、`trash.empty` |
 | `share` | `create`、`list`、`get`、`delete`、`download` | `share.create`、`share.list`、`share.get`、`share.delete`、`share.download` |
@@ -501,6 +502,7 @@ system consistency
 | `file.download` | 同上 | `{file_id,file_name,bucket,project,size,md5,mime_type,path}` |
 | `file.delete` | 同上 | 软删除结果，含 `trash_id` |
 | `file.delete_batch` | `identifiers`（字符串数组，最多 100 项） | 批量删除结果，逐项包含成功/失败 |
+| `file.scan` | `password`（当前账号口令，必填） | 扫描当前桶+当前项目目录并导入孤立文件的 `FileScanVO`（`bucket/project/scanned/imported/skipped/skipped_items`）；口令为空 `OSS-001`，口令错误 `OSS-020` |
 
 说明：
 

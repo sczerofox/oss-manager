@@ -175,6 +175,61 @@ class UrlUploadApiTest {
     }
 
     @Test
+    void explicitExtensionIsUsedWhenNameHasNoSuffix() throws Exception {
+        HttpResponse<String> response = postUrl(
+                remoteBase + "/files/ext-plain.dat", "我的世界壁纸002", ".WEBP");
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode data = json(response).path("data");
+        assertEquals("我的世界壁纸002.webp", data.path("file_name").asString());
+        assertEquals(".webp", data.path("extension").asString());
+        assertEquals("image", data.path("file_type").asString());
+        assertTrue(Files.isRegularFile(ROOT.resolve("repository/pet/images/我的世界壁纸002.webp")));
+
+        JsonNode record = json(get("/api/file/info/我的世界壁纸002.webp")).path("data");
+        assertEquals("我的世界壁纸002.webp", record.path("file_name").asString());
+        assertEquals(md5("url ext plain content".getBytes(StandardCharsets.UTF_8)),
+                record.path("md5").asString());
+    }
+
+    @Test
+    void explicitExtensionWinsOverUrlSuffixAndContentSniffing() throws Exception {
+        HttpResponse<String> response = postUrl(remoteBase + "/files/ext-priority.dat", "扩展名优先", "jpg");
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode data = json(response).path("data");
+        assertEquals("扩展名优先.jpg", data.path("file_name").asString());
+        assertEquals(".jpg", data.path("extension").asString());
+        assertEquals("image", data.path("file_type").asString());
+        assertTrue(Files.isRegularFile(ROOT.resolve("repository/pet/images/扩展名优先.jpg")));
+    }
+
+    @Test
+    void explicitExtensionWithoutFileNameIsIgnored() throws Exception {
+        HttpResponse<String> response = postUrl(remoteBase + "/files/ext-ignored.dat", null, "mp4");
+        assertEquals(200, response.statusCode(), response.body());
+        assertEquals("ext-ignored.dat", json(response).path("data").path("file_name").asString());
+
+        // file_name 为空时扩展名参数完全忽略，即便值不合法也不报错
+        HttpResponse<String> ignored = postUrl(remoteBase + "/files/ext-ignored2.txt", "", "bad/ext");
+        assertEquals(200, ignored.statusCode(), ignored.body());
+        assertEquals("ext-ignored2.txt", json(ignored).path("data").path("file_name").asString());
+    }
+
+    @Test
+    void explicitExtensionDoesNotOverrideSuffixAlreadyInFileName() throws Exception {
+        HttpResponse<String> response = postUrl(remoteBase + "/files/ext-existing.dat", "已有后缀.txt", "jpg");
+        assertEquals(200, response.statusCode(), response.body());
+        assertEquals("已有后缀.txt", json(response).path("data").path("file_name").asString());
+    }
+
+    @Test
+    void invalidExplicitExtensionIsRejected() throws Exception {
+        assertError(postUrl(remoteBase + "/files/ext-invalid.dat", "非法扩展名", "bad/ext"), 400, "OSS-001");
+        assertError(postUrl(remoteBase + "/files/ext-invalid.dat", "非法扩展名2", "太长的扩展名超过十六个字符啊啊"), 400, "OSS-001");
+        assertError(postUrl(remoteBase + "/files/ext-invalid.dat", "非法扩展名3", ".."), 400, "OSS-001");
+        assertFalse(Files.exists(ROOT.resolve("repository/pet/images/非法扩展名.dat")));
+    }
+
+    @Test
     void downloadFailuresAndCompressedContentAreRejected() throws Exception {
         assertError(postUrl(remoteBase + "/fail", "failure.txt"), 502, "OSS-301");
         assertError(postUrl(remoteBase + "/gzip", "gzip.txt"), 502, "OSS-301");
@@ -235,10 +290,17 @@ class UrlUploadApiTest {
     }
 
     private HttpResponse<String> postUrl(String url, String fileName) throws Exception {
+        return postUrl(url, fileName, null);
+    }
+
+    private HttpResponse<String> postUrl(String url, String fileName, String extension) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("url", url);
         if (fileName != null) {
             body.put("file_name", fileName);
+        }
+        if (extension != null) {
+            body.put("extension", extension);
         }
         return postJson(body);
     }
@@ -352,6 +414,12 @@ class UrlUploadApiTest {
             case "dup.txt" -> "url duplicate content".getBytes(StandardCharsets.UTF_8);
             case "scope.txt" -> "url scope content".getBytes(StandardCharsets.UTF_8);
             case "plain.dat" -> "url plain suffix content".getBytes(StandardCharsets.UTF_8);
+            case "ext-plain.dat" -> "url ext plain content".getBytes(StandardCharsets.UTF_8);
+            case "ext-priority.dat" -> "url ext priority content".getBytes(StandardCharsets.UTF_8);
+            case "ext-ignored.dat" -> "url ext ignored content".getBytes(StandardCharsets.UTF_8);
+            case "ext-ignored2.txt" -> "url ext ignored two content".getBytes(StandardCharsets.UTF_8);
+            case "ext-existing.dat" -> "url ext existing content".getBytes(StandardCharsets.UTF_8);
+            case "ext-invalid.dat" -> "url ext invalid content".getBytes(StandardCharsets.UTF_8);
             default -> null;
         };
         if (body == null) {

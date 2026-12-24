@@ -23,7 +23,13 @@ public record ServerEntity(int version, boolean enabled, String host, int port) 
     }
 
     public static ServerEntity defaults() {
-        return new ServerEntity(1, true, "localhost", 4122);
+        return defaults("localhost");
+    }
+
+    /** 默认监听配置，host 使用指定值（空则回退 localhost）；用于首次初始化自动写入探测到的本机 IP。 */
+    public static ServerEntity defaults(String host) {
+        String value = host == null || host.isBlank() ? "localhost" : host.trim();
+        return new ServerEntity(1, true, value, 4122);
     }
 
     public ServerEntity normalized() {

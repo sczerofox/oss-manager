@@ -249,7 +249,7 @@ class TrashServiceTest {
 
     private FileVO upload(Ctx ctx, String content, String name) {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
-        return ctx.files().upload(new ByteArrayInputStream(bytes), bytes.length, name, null, null, name);
+        return ctx.files().upload(new ByteArrayInputStream(bytes), bytes.length, name, null, name);
     }
 
     private int sequence(String fileId) {

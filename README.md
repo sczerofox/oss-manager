@@ -30,7 +30,7 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 
 ```text
 <数据根>/
-├── oss-manager-1.0.0.jar
+├── oss-manager-2.0.0.jar
 ├── start.bat
 ├── data/
 │   └── oss.db            SQLite 数据库（唯一存储：配置 + 全部业务索引）
@@ -58,7 +58,7 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 
 # 部署到测试目录
 $dst = 'D:\Data\Temp\CPPLangProjectTest\oss'
-copy target\oss-manager-1.0.0.jar $dst -Force
+copy target\oss-manager-2.0.0.jar $dst -Force
 copy start.bat $dst -Force
 
 # 启动（首次启动自动建目录与 data/oss.db；不创建账号、Bucket 或 Project）
@@ -98,9 +98,11 @@ HTTP 监听开关、地址和端口保存在 `data/oss.db` 的 `server_config` �
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `enabled` | `true` | 是否启用 HTTP 服务；`false` 时不创建 Web 容器，只完成数据根初始化，随后进程以退出码 `0` 退出 |
-| `host` | `localhost` | 监听地址；`localhost` 只监听本机回环地址，`0.0.0.0` 监听所有网卡；支持 IPv4、IPv6 和主机名 |
+| `host` | 首次初始化自动探测的本机局域网 IPv4（如 `172.20.10.10`；探测不到回退 `localhost`） | 监听地址，同时用于拼接下载/预览/分享链接；支持 IPv4、IPv6 和主机名，`0.0.0.0` 监听所有网卡、`localhost` 只监听回环 |
 | `port` | `4122` | 监听端口，必须在 `1～65535` 之间 |
 
+- **首次初始化**（`data/oss.db` 不存在或 `server_config` 无记录）时，服务会先探测本机默认路由出口网卡的 IPv4（UDP 连接外部地址，不发包；失败则遍历启用的网卡取站点本地 IPv4，跳过回环/169.254/常见虚拟网桥；都失败回退 `localhost`），**首次启动就以该地址监听**，并把该 IP 写入 `server_config.host`；已有记录不会被覆盖；
+- 自动写入的 `host` 是具体网卡 IP，服务只绑定该 IP：**同一台机器上 `http://localhost:4122` 将无法访问**，请用探测到的 IP 访问；如需 `localhost` 或监听所有网卡（`0.0.0.0`），首启前/后通过 `PUT /api/config/server` 或 sqlite 修改并重启；IP 变化（DHCP/换网卡）后也需要改 `server_config.host`，否则启动会因无法绑定失败；
 - 配置在**启动前读取**（`ServerStartupConfig` 直接读 `data/oss.db`），修改后必须重启服务才生效；运行中的 `port` / `host` 在重启前保持不变；
 - 管理接口（HTTP API 不变）：
   - `GET /api/config/server` 读取当前保存的配置，返回 `enabled`、`host`、`port`、`restart_required`；
@@ -133,7 +135,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 
 ## 文件上传规则（基础版）
 
-- 上传：`POST /api/file/upload`，`multipart/form-data`，文件字段名 `file`；可选 `bucket`、`project`、`name`；
+- 上传：`POST /api/file/upload`，`multipart/form-data`，文件字段名 `file`；可选查询参数 `project`、`name`；目标桶固定为当前配置的 Bucket（不支持指定 `bucket`，传了会被忽略）；
+- 扫描导入：`POST /api/file/scan`，JSON `{"password":"当前账号口令"}`；扫描当前桶+当前项目目录下的直接文件，把磁盘已有但 `oss.db` 无记录的文件补登进 `files` 表（同名/同 MD5/子目录/非法名跳过并在 `skipped_items` 返回原因）；口令错误 `OSS-020`，为空 `OSS-001`；
 - URL 上传：`POST /api/file/upload-url`，JSON 请求体：
   ```json
   {"url":"https://example.com/a.txt","file_name":"可选"}
@@ -142,6 +145,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
   目标固定为**当前 Bucket + 当前 Project**，请求里的 `bucket` / `project` 字段会被忽略；
   `file_name` 优先，留空时取请求 `url` 路径最后一段（先解码百分号，返回的 `preview_url` / `download_url` 仍保留原始文件名）；
   `file_name` 可不写扩展名：优先沿用 URL 路径最后一段的后缀，URL 无后缀（如 hash 链接）时按下载内容的文件头自动识别并补全（如 JPEG → `.jpg`、PNG → `.png`；支持 jpg/png/gif/bmp/webp/wav/pdf/zip/gz/rar/7z/mp4/mp3/ogg/flac），无法识别时保持原名；
+  也可额外传 `extension`（如 `"webp"` / `".jpg"`）显式指定扩展名：仅当 `file_name` 有值且没带后缀时拼接到文件名末尾，`file_name` 为空时忽略该参数；
   跟随重定向，但文件名仍取自请求里的 `url`；下载大小边写边按 `max_upload_size` 判断，超限返回 `OSS-303`；
   来源非法 / 协议不支持 / 带用户名密码返回 `OSS-300`，HTTP 非 200、连接失败、下载长度不符或非 identity 压缩返回 `OSS-301`，超时返回 `OSS-302`；
   与普通上传共用内容判重（`OSS-304`）和同名冲突（`OSS-105`）规则；
@@ -332,7 +336,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | POST / PUT | `/api/user/password` | 需要令牌；验证旧口令后修改一次；再次修改会删除账号和全部业务数据 |
 | POST | `/api/user/login` | 公开；登录 `{"username":"lazy","password":"123456"}`，返回令牌 |
 | POST | `/api/user/token/renew` | 需要令牌；口令续期并轮换令牌；过期请重新登录 |
-| POST | `/api/file/upload` | 基础上传（multipart，字段 `file`，可选 `bucket` / `project` / `name`） |
+| POST | `/api/file/upload` | 基础上传（multipart，字段 `file`，可选查询参数 `project` / `name`；桶固定为当前配置的桶，传 `bucket` 会被忽略） |
+| POST | `/api/file/scan` | 扫描当前项目目录导入无元数据的文件（需当前账号口令确认；目标固定当前桶+当前项目） |
 | POST | `/api/file/upload-url` | URL 上传（JSON：`url`、可选 `file_name`；目标固定为当前 Bucket + Project） |
 | GET | `/api/file/list?page=1&size=10&sort=name&search=xxx` | 当前 Bucket + 当前 Project 的文件分页列表；支持搜索、排序 |
 | GET | `/api/file/info/{file_id或文件名}` | 文件信息 |
@@ -468,7 +473,7 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 | 配置 | 默认值 | 说明 |
 |---|---|---|
 | `oss.root` | `./` | 数据根；`start.bat` 传脚本目录 |
-| `data/oss.db` 的 `server_config` 表 | `enabled=true`、`host=localhost`、`port=4122` | HTTP 监听开关/地址/端口；启动前读取，修改后重启生效 |
+| `data/oss.db` 的 `server_config` 表 | `enabled=true`、`host=自动探测的本机局域网 IPv4（失败回退 localhost）`、`port=4122` | HTTP 监听开关/地址/端口；启动前读取，修改后重启生效；首次初始化自动写入探测 IP，已有记录不覆盖 |
 | `data/oss.db` 的 `config` 表 `max_upload_size` | `52428800`（50 MB） | 普通文件 / URL 上传上限；通过 `PUT /api/config/max-upload-size` 修改后立即生效，范围 1KB～100GB |
 | `server.port` | 由 `data/oss.db` 的 `server_config` 表 `port` 决定 | 显式设置时优先级最高；否则环境变量 `OSS_PORT` 可覆盖 `data/oss.db 的 server_config 表` 的端口 |
 | `oss.ipc.enabled` | `true` | 是否启动本机 IPC 命名管道；仅 Windows；非 Windows 自动跳过；测试中默认关闭 |

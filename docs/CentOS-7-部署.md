@@ -36,30 +36,39 @@ sudo chown -R lazy:lazy /home/lazy/oss-manager
 chmod 755 /home/lazy/oss-manager
 ```
 
-### 3. 修改监听配置（允许外部访问，host=172.20.10.10）
+### 3. 监听配置（首次初始化会自动写入本机局域网 IP）
 
-v2 起监听配置保存在 `data/oss.db` 的 `server_config` 表（不再有 `config/server.json`），修改方式二选一：
+v2 起监听配置保存在 `data/oss.db` 的 `server_config` 表（不再有 `config/server.json`）：
+
+- **首次启动（全新数据根）** 会自动探测本机默认路由出口网卡的 IPv4（如 `172.20.10.10`；探测不到回退 `localhost`），首次启动即按该地址监听，并写入 `server_config.host`；
+- 启动后查看/确认：
 
 ```
-# 方式一（推荐）：启动后通过本机 HTTP 接口修改，再重启生效
-# 先用默认 localhost:4122 启动（前台测试或 nohup/systemd 均可）
-TOKEN=$(curl -s -X POST http://127.0.0.1:4122/api/user/login \
+sqlite3 data/oss.db "SELECT enabled,host,port FROM server_config;" 2>/dev/null || \
+  python3 -c "import sqlite3;print(sqlite3.connect('data/oss.db').execute('SELECT enabled,host,port FROM server_config').fetchone())"
+```
+
+- 如果探测结果不是你想要对外访问的 IP（多网卡/多网段/离线初始化），再手动修改（二选一后重启生效）：
+
+```
+# 方式一：启动后通过该 IP 的 HTTP 接口修改（把下面的 172.20.10.10 换成当前 server_config.host）
+TOKEN=$(curl -s -X POST http://172.20.10.10:4122/api/user/login \
   -H "Content-Type: application/json" \
   -d '{"username":"你的账号","password":"你的密码"}' \
   | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['token'])")
-curl -s -X PUT http://127.0.0.1:4122/api/config/server \
+curl -s -X PUT http://172.20.10.10:4122/api/config/server \
   -H "X-OSS-Token: $TOKEN" -H "Content-Type: application/json" \
   -d '{"enabled":true,"host":"172.20.10.10","port":4122}'
 
 # 方式二：本机有 sqlite3 时直接改数据库（node/其它工具亦可）
 # sqlite3 data/oss.db "UPDATE server_config SET host='172.20.10.10', port=4122 WHERE id=1;"
-# sqlite3 data/oss.db "SELECT enabled,host,port FROM server_config;"
 
 # 修改后重启服务生效
 ```
 
 > `host` 同时用于监听地址与下载/预览/分享链接拼接（`http://<host>:<port>`）。  
-> 需要外部访问时填本机对外 IP/主机名（示例 `172.20.10.10`，生成链接 `http://172.20.10.10:4122`）；若写 `0.0.0.0` 监听所有网卡，生成的链接也会是 `http://0.0.0.0:4122`，浏览器无法直接访问。修改后必须重启服务生效。
+> 首次自动写入的是具体网卡 IP，所以服务只绑定该 IP：**本机 `localhost:4122` 无法访问**，请用该 IP 访问；机器 IP 变化后需要同步修改 `server_config.host` 并重启，否则启动会绑定失败。  
+> 若写 `0.0.0.0` 监听所有网卡，生成的链接也会是 `http://0.0.0.0:4122`，浏览器无法直接访问；写 `localhost` 则只允许本机回环访问。已有 `server_config` 记录不会被自动覆盖。  
 > 数据与配置统一存放在 `data/oss.db`（SQLite）；旧版 `config/*.json`、`data/*.json` 不再读取、不自动迁移，升级 v2 请清空旧数据根重新初始化。
 
 ### 4. 防火墙放行4122端口
@@ -75,14 +84,14 @@ sudo firewall-cmd --list-ports
 
 ```
 cd /home/lazy/oss-manager
-java -jar oss-manager-1.0.0.jar --oss.root=/home/lazy/oss-manager
+java -jar oss-manager-2.0.0.jar --oss.root=/home/lazy/oss-manager
 ```
 
 ### 6. nohup后台临时运行（不推荐，重启虚拟机丢失，仅测试用）
 
 ```
 cd /home/lazy/oss-manager
-nohup java -jar oss-manager-1.0.0.jar --oss.root=/home/lazy/oss-manager > app.out 2>&1 &
+nohup java -jar oss-manager-2.0.0.jar --oss.root=/home/lazy/oss-manager > app.out 2>&1 &
 # 查看进程
 ps -ef | grep oss-manager
 # 查看日志
@@ -106,7 +115,7 @@ After=network.target
 User=lazy
 Group=lazy
 WorkingDirectory=/home/lazy/oss-manager
-ExecStart=/usr/bin/java -jar oss-manager-1.0.0.jar --oss.root=/home/lazy/oss-manager
+ExecStart=/usr/bin/java -jar oss-manager-2.0.0.jar --oss.root=/home/lazy/oss-manager
 Restart=on-failure
 RestartSec=5
 

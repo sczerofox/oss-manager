@@ -12,8 +12,12 @@ public interface Transport extends AutoCloseable {
 
     OssResult<Object> execute(String op, Map<String, Object> args, String token);
 
+    /**
+     * 普通文件上传：桶固定使用服务端当前上下文（SDK 不传 bucket），
+     * project 非空时指定目标 Project，空则用当前 Project。
+     */
     OssResult<Object> uploadNormal(Path path, byte[] bytes, String fileName, String name,
-                                   String md5, String bucket, String project, String token);
+                                   String md5, String project, String token);
 
     OssResult<Object> uploadBigDirect(Path path, String name, String md5, String token);
 

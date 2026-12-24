@@ -250,28 +250,60 @@ public final class OssClient implements AutoCloseable {
     // ------------------------------------------------------------------ files
 
     public OssResult<FileInfo> upload(Path path) {
-        return upload(path, null);
+        return upload(path, null, null);
     }
 
     public OssResult<FileInfo> upload(Path path, String name) {
+        return upload(path, name, null);
+    }
+
+    /**
+     * 上传本地文件到当前桶的指定项目；桶固定使用当前配置/当前上下文的桶，不能指定。
+     *
+     * @param name    远端文件名；为空则用本地文件名
+     * @param project 目标 Project；为空则用当前 Project
+     */
+    public OssResult<FileInfo> upload(Path path, String name, String project) {
         if (path == null || !Files.isRegularFile(path)) {
             return OssResult.fail("OSS-001", "源文件不存在：" + path);
         }
         String fileName = path.getFileName().toString();
         return convert(guarded(true, true, () -> transport.uploadNormal(
-                path.toAbsolutePath(), null, fileName, name, null, null, null, token)), FileInfo.class);
+                path.toAbsolutePath(), null, fileName, name, null, project, token)), FileInfo.class);
+    }
+
+    /** 上传本地文件到当前桶的指定项目（远端文件名沿用本地文件名）。 */
+    public OssResult<FileInfo> uploadToProject(Path path, String project) {
+        return upload(path, null, project);
     }
 
     public OssResult<FileInfo> upload(String fileName, byte[] data) {
-        return upload(fileName, data, null);
+        return upload(fileName, data, null, null);
     }
 
     public OssResult<FileInfo> upload(String fileName, byte[] data, String name) {
+        return upload(fileName, data, name, null);
+    }
+
+    /**
+     * 上传内存字节到当前桶的指定项目；桶固定使用当前配置/当前上下文的桶，不能指定。
+     *
+     * @param fileName 默认远端文件名
+     * @param data     文件内容
+     * @param name     显式远端文件名（优先于 fileName）；为空则用 fileName
+     * @param project  目标 Project；为空则用当前 Project
+     */
+    public OssResult<FileInfo> upload(String fileName, byte[] data, String name, String project) {
         if (!hasText(fileName) || data == null) {
             return OssResult.fail("OSS-001", "文件名和内容不能为空");
         }
         return convert(guarded(true, true, () -> transport.uploadNormal(
-                null, data, fileName, name, null, null, null, token)), FileInfo.class);
+                null, data, fileName, name, null, project, token)), FileInfo.class);
+    }
+
+    /** 上传内存字节到当前桶的指定项目（远端文件名用 fileName）。 */
+    public OssResult<FileInfo> uploadToProject(String fileName, byte[] data, String project) {
+        return upload(fileName, data, null, project);
     }
 
     public OssResult<FileInfo> uploadUrl(String url, String fileName) {
@@ -281,6 +313,20 @@ public final class OssClient implements AutoCloseable {
 
     public OssResult<FileInfo> uploadUrl(String url) {
         return uploadUrl(url, null);
+    }
+
+    /**
+     * 扫描当前桶 + 当前项目目录，把目录中磁盘存在但没有元数据的直接普通文件登记进 files 表。
+     * 执行前必须提供当前账号口令做二次确认；口令为空返回 OSS-001，口令错误返回 OSS-020。
+     *
+     * @param password 当前账号口令
+     */
+    public OssResult<FileScanInfo> scanFiles(String password) {
+        if (password == null || password.isEmpty()) {
+            return OssResult.fail("OSS-001", "口令不能为空");
+        }
+        return convert(call("file.scan", args("password", password), true, true, true),
+                FileScanInfo.class);
     }
 
     public OssResult<OssPage<FileInfo>> listFiles() {

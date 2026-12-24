@@ -68,7 +68,7 @@ public final class PipeTransport implements Transport {
 
     @Override
     public OssResult<Object> uploadNormal(Path path, byte[] bytes, String fileName, String name,
-                                          String md5, String bucket, String project, String token) {
+                                          String md5, String project, String token) {
         Path temp = null;
         try {
             Path source;
@@ -87,6 +87,10 @@ public final class PipeTransport implements Transport {
             args.put("source", source.toString());
             if (effectiveName != null && !effectiveName.isBlank()) {
                 args.put("name", effectiveName);
+            }
+            // 桶固定使用服务端当前上下文，不发送 bucket；project 非空时指定目标 Project
+            if (project != null && !project.isBlank()) {
+                args.put("project", project);
             }
             return exchange("file.upload", args, token);
         } catch (IOException e) {

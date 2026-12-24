@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>org.lazy</groupId>
 	<artifactId>oss</artifactId>
-	<version>1.0.0</version>
+	<version>2.0.0</version>
 	<name>oss-manager</name>
 	<description>oss-manager 文件管理系统核心服务</description>
 

@@ -81,8 +81,8 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 绝大多数接口依赖“当前 Bucket + 当前 Project”：
 
 - 用 `PUT /api/config/current` 或 `POST /api/bucket/use/{name}` / `POST /api/project/use/{name}` 切换。
-- 上传普通文件时也可以临时用查询参数 `bucket` / `project` 指定目标，但其他接口（列表、删除、分享、回收站、下载等）都用当前上下文。
-- 没有当前 Bucket → `OSS-305`；没有当前 Project → `OSS-306`；指定的桶/项目不存在 → `OSS-200` / `OSS-204`。
+- 上传普通文件（`POST /api/file/upload`）时可以用查询参数 `project` 临时指定目标 Project，但**不能指定 Bucket**：目标桶固定为当前配置的桶，请求里的 `bucket` 参数会被忽略；其他接口（列表、删除、分享、回收站、下载等）仍都用当前上下文。
+- 没有当前 Bucket → `OSS-305`；没有当前 Project → `OSS-306`；指定的项目不存在 → `OSS-204`（当前桶不存在时 → `OSS-200`）。
 - 删除当前桶/项目后会清空对应当前上下文。
 
 ### 1.5 `force` 与 `time` 确认参数
@@ -135,6 +135,7 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 | DELETE | `/api/project/delete/{name}` | 需要 | 删除 Project 到回收站 |
 | POST | `/api/file/upload` | 需要 | 普通文件上传（multipart） |
 | POST | `/api/file/upload-url` | 需要 | URL 拉取上传 |
+| POST | `/api/file/scan` | 需要 | 扫描当前项目目录并导入孤立文件（需当前账号口令确认） |
 | GET | `/api/file/list` | 需要 | 普通文件分页列表 |
 | GET | `/api/file/info/{identifier}` | 需要 | 文件信息 |
 | GET | `/api/file/preview/{identifier}` | 需要 | 内联预览（支持 Range） |
@@ -467,6 +468,8 @@ Content-Type: application/json
 - 部分更新 `data/oss.db` 的 `server_config` 表；`enabled` / `host` / `port` 至少提供一个，空对象返回 `400 OSS-001`。
 - `enabled`：布尔值，是否启用 HTTP 服务；`enabled=false` 时下次启动不创建 Web 容器、进程直接退出。
 - `host`：监听地址（首尾空白会被去掉），支持 `localhost`、主机名、IPv4、IPv6（可带方括号，保存时去掉方括号）；不支持协议前缀、路径、端口等；非法返回 `400 OSS-001`。
+  - **首次初始化默认值**：数据根首次启动（`data/oss.db` 不存在或没有 `server_config` 记录）时，服务会自动探测本机默认路由出口的局域网 IPv4（失败回退网卡枚举的站点本地 IPv4，再失败回退 `localhost`）作为 `host`，首次启动即按该地址监听并写入 `server_config.host`；示例里的 `"host": "localhost"` 仅表示已配置成 localhost 的情况。
+  - 自动探测的 `host` 是具体网卡 IP：服务只绑定该 IP，本机 `localhost` 将无法访问，请使用该 IP；若需要本机回环或监听全部网卡，手动把 `host` 改为 `localhost` / `0.0.0.0`。已有 `server_config` 记录不会被自动覆盖。
 - `port`：整数，范围 `1 ~ 65535`；非法返回 `400 OSS-001`。
 - 新配置写入 `data/oss.db` 的 `server_config` 表后**需要重启服务**才生效；响应 `ServerConfigVO`：
 
@@ -602,7 +605,7 @@ Project 操作作用于**当前 Bucket**；没有当前 Bucket 时统一返回 `
 ### 5.2 上传文件（multipart）
 
 ```http
-POST /api/file/upload?bucket=pet&project=images&name=report.pdf
+POST /api/file/upload?project=images&name=report.pdf
 X-OSS-Token: <token>
 Content-Type: multipart/form-data; boundary=----...
 
@@ -610,7 +613,10 @@ Content-Type: multipart/form-data; boundary=----...
 ```
 
 - **表单字段名必须是 `file`**。
-- 查询参数全部可选：`bucket` / `project` 覆盖目标上下文；`name` 覆盖远端文件名（优先于 multipart 中的原始文件名）。
+- **目标 Bucket 固定为当前配置的 Bucket（`config.current_bucket`）**，本接口不接受 `bucket` 查询参数；即使请求里带了 `?bucket=xxx` 也会被忽略，不会上传到其他桶。
+- 查询参数可选：
+  - `project`：目标 Project，必须存在于当前 Bucket 下；不传或为空时使用当前 Project（`config.current_project`）。指定 `project` **不会改变**服务端的当前上下文（`current_project` 保持不变），只影响本次上传的落点和判重范围；响应 `FileVO` 的 `bucket` / `project` 是本次实际落点。
+  - `name`：远端文件名，优先于 multipart 中的原始文件名。
 - 不要把 `Content-Type` 手动设成 `multipart/form-data` 而不带 boundary；用浏览器 `FormData` 时不要设置请求头，让浏览器自动生成。
 - 大小上限为 `config.max_upload_size`（默认 50 MiB），超限 `413 OSS-303`。
 - 成功返回 `FileVO`。
@@ -618,9 +624,14 @@ Content-Type: multipart/form-data; boundary=----...
 ```js
 const form = new FormData();
 form.append('file', fileInput.files[0]);
-// 可选：远端改名
-// form.append('name', '新名字.txt')  // 注意：name 是查询参数，不是表单字段
-const res = await api.post('/api/file/upload?name=' + encodeURIComponent('新名字.txt'), form);
+
+// 可选参数都是查询参数，不是表单字段：
+// project: 上传到当前桶下的指定项目（不传用当前项目）
+// name:    远端文件名（不传用上传文件的原始文件名）
+const query = new URLSearchParams();
+query.set('project', 'images');
+query.set('name', '新名字.txt');
+const res = await api.post('/api/file/upload?' + query.toString(), form);
 ```
 
 判重规则（同一个 Project 内）：
@@ -632,10 +643,72 @@ const res = await api.post('/api/file/upload?name=' + encodeURIComponent('新名
 | 磁盘上存在同名孤儿文件 | `409 OSS-105` |
 | 文件名为空 / 含非法字符 / 路径分隔符 / 保留名 / 与 `oss-file-YYYYMMDD-N` 同形等 | `400 OSS-100 ~ OSS-106` |
 | 超出上限 | `413 OSS-303` |
-| 无当前桶 / 项目 | `400 OSS-305` / `OSS-306` |
-| 指定的桶 / 项目不存在 | `404 OSS-200` / `OSS-204` |
+| 无当前桶 / 项目（未传 `project` 时） | `400 OSS-305` / `OSS-306` |
+| 当前桶不存在 / 指定的 `project` 不存在 | `404 OSS-200` / `OSS-204` |
 
-> 注意：上传不会覆盖同名文件，冲突时由用户改名后重试。`name` 应作为 URL 查询参数传（如 `?name=foo.txt`），不是 multipart 字段。
+> 注意：上传不会覆盖同名文件，冲突时由用户改名后重试。`name`、`project` 都应作为 URL 查询参数传（如 `?project=images&name=foo.txt`），不是 multipart 字段。
+
+### 5.2.1 扫描项目目录并导入文件
+
+用于把**直接拷贝到当前项目目录**（`repository/<当前桶>/<当前项目>/`）但 `oss.db` 里没有记录的文件补建元数据，导入到**当前 Bucket + 当前 Project**。
+
+```http
+POST /api/file/scan
+X-OSS-Token: <token>
+Content-Type: application/json
+
+{"password": "<当前账号口令>"}
+```
+
+- **需要 token，并且必须提供当前账号口令 `password` 做执行前确认**（前端应先展示当前 Bucket / Project 并让用户手动输入口令）：
+  - 口令为空/未传 → `400 OSS-001`；
+  - 口令错误 → `401 OSS-020`（“口令不正确”）；
+  - 未带/无效 token → `401 OSS-018` / `OSS-019`；
+  - 口令校验失败时不会扫描、不会改任何数据。
+- **目标固定为当前配置的 Bucket + 当前 Project**，请求体不接收 `bucket` / `project`；需要导入其他项目请先 `POST /api/project/use/{name}` 或 `PUT /api/config/current` 切换。
+- 扫描范围：当前项目目录下的**直接子项**（不递归子目录）：
+  - 普通文件（不跟随符号链接）：校验文件名后计算大小与 MD5，写入 `files` 表；
+  - 子目录、符号链接等非普通文件：跳过并记入 `skipped_items`；
+  - 非法文件名（含路径分隔符、非法字符、Windows 保留名、`oss-file-YYYYMMDD-N` 同形等）：跳过并给出原因；
+  - 已有同名文件记录（普通文件或大文件，大小写不敏感）：跳过，原因“已有同名文件记录，跳过”；
+  - 与已有活动文件内容相同（MD5 相同，或本批已导入文件内容相同）：跳过，原因“与已存在文件内容相同（MD5 重复），跳过”；
+  - 读取文件失败：跳过并给出 IO 原因。
+- 只补元数据，**不移动、不复制、不改名磁盘文件**；生成的 `file_id` 为 `oss-file-YYYYMMDD-N`，并同步推进 `id_counters` 的 `file` 最新值（当天序号接着现有最大值递增）。
+- `files` 表的 `size`、`md5`、`extension`、`file_type` 按实际文件计算，`user` 为当前账号；导入后的文件可正常出现在列表、详情、预览、下载、分享、删除/回收站中。
+- 批量导入在一次保存中提交；单文件读取/校验失败只跳过该文件，不影响其他文件。重复调用幂等：已导入的文件会因同名记录被跳过。
+- 不校验 `max_upload_size`（文件已在项目目录中，只登记元数据；超大文件会读取一遍计算 MD5，耗时取决于文件大小与数量）。
+- 成功响应 `FileScanVO`，满足 `scanned = imported + skipped`：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "bucket": "pet",
+    "project": "images",
+    "scanned": 5,
+    "imported": 2,
+    "skipped": 3,
+    "skipped_items": [
+      {"file_name": "indexed.txt", "reason": "已有同名文件记录，跳过"},
+      {"file_name": "dup-of-indexed.txt", "reason": "与已存在文件内容相同（MD5 重复），跳过"},
+      {"file_name": "subdir", "reason": "不是普通文件（子目录、符号链接等不导入）"}
+    ]
+  }
+}
+```
+
+- 扫描前后仍应保持数据一致；导入完成后可用 `GET /api/system/consistency` 检查（此前报告的 `file_metadata_missing` 应消失）。如需前端/脚本展示，先读取 `GET /api/config` 的 `current_bucket` / `current_project` 提示用户确认，再输入口令调用。
+
+```js
+// 例：确认弹窗中展示当前桶/项目，并要求输入口令
+const cfg = (await request('/api/config')).data;
+const password = await promptPassword(`将扫描 ${cfg.current_bucket} / ${cfg.current_project} 目录，请输入账号口令确认`);
+const result = await request('/api/file/scan', {
+  method: 'POST',
+  body: { password },
+});
+console.log(result.scanned, result.imported, result.skipped, result.skipped_items);
+```
 
 ### 5.3 URL 上传
 
@@ -644,13 +717,22 @@ POST /api/file/upload-url
 X-OSS-Token: <token>
 Content-Type: application/json
 
-{"url": "https://example.com/a.txt", "file_name": "可选.txt"}
+{
+  "url": "https://ts1.tc.mm.bing.net/th/id/OIP-C.MIPwBmCqRPpf1g1g73OzWgHaEo?r=0&rs=1&pid=ImgDetMain&o=7&rm=3",
+  "file_name": "我的世界壁纸001",
+  "extension": "webp"
+}
 ```
 
 - 服务端下载 `http/https` 来源并按普通文件入库，响应 `FileVO`。
 - 目标固定为**当前 Bucket + 当前 Project**，请求中的 `bucket` / `project` 字段会被忽略（即使传了）。
 - `file_name` 优先；为空时取 URL 路径最后一段（先做百分号解码）。
-- `file_name` 可以**不写扩展名**：服务端自动补全——先沿用 URL 路径最后一段的后缀；URL 无后缀（如 hash 链接）时按下载内容的文件头识别（如 JPEG → `.jpg`、PNG → `.png`、GIF → `.gif`、WEBP → `.webp`、PDF → `.pdf`、MP4 → `.mp4`、MP3 → `.mp3`、ZIP → `.zip` 等）；已带扩展名时原样保留，无法识别时保持原名。补全后的文件名同样参与同名冲突（`OSS-105`）与内容判重（`OSS-304`）。
+- `extension`：**可选的文件扩展名**，可带或不带前导点，如 `"webp"` / `".webp"` / `"jpg"`（不区分大小写，只允许 1～16 位字母或数字；非法值返回 `400 OSS-001`）。
+  - **仅当 `file_name` 有值时生效**：`file_name` 本身不带扩展名时，拼成 `file_name + "." + extension`（如 `file_name="我的世界壁纸001"`、`extension="webp"` → `我的世界壁纸001.webp`）；`file_name` 已带后缀时以 `file_name` 为准，不再拼接。
+  - `file_name` 为空或空白时，`extension` **完全不使用**（也不会校验），文件名取 URL 路径最后一段，再按下方自动补全规则处理（URL 无后缀时按文件头识别）。
+  - 与 `file_name` 一起参与同名冲突（`OSS-105`）与内容判重（`OSS-304`）。
+- `file_name` 有值但没写扩展名、也没有传 `extension` 时，服务端按以下顺序自动补全：先沿用 URL 路径最后一段的后缀；URL 无后缀（如 Bing 这类 hash/ID 路径）时按下载内容的文件头识别（如 JPEG → `.jpg`、PNG → `.png`、GIF → `.gif`、WEBP → `.webp`、PDF → `.pdf`、MP4 → `.mp4`、MP3 → `.mp3`、ZIP → `.zip` 等）；都识别不出时保持原名；已带扩展名时原样保留。
+- 例：`https://ts1.tc.mm.bing.net/th/id/OIP-C.MIPwBmCqRPpf1g1g73OzWgHaEo?r=0&rs=1&pid=ImgDetMain&o=7&rm=3` 路径末段 `OIP-C.MIPwBmCqRPpf1g1g73OzWgHaEo` 没有后缀，响应头 `Content-Type: image/webp`、文件头为 `RIFF....WEBP`，实际是 WebP 图片；不传 `extension` 会自动识别为 `.webp`，传 `"extension": "webp"` 则明确按 `.webp` 拼接。
 - 跟随重定向，但文件名仍取自请求中的 `url`。
 - 下载过程中按 `max_upload_size` 边写边校验，超限 `413 OSS-303`。
 - 错误：URL 非法 / 协议不支持 / 带用户名密码 → `400 OSS-300`；来源 HTTP 非 200、连接失败、长度不符、压缩编码非 identity → `502 OSS-301`；超时 → `504 OSS-302`。
@@ -1499,7 +1581,7 @@ async function downloadFile(fileId, fileName) {
 ### 13.4 其他易踩点
 
 - **删除接口的 `time`**：桶 / 项目 / 分享 / 回收站永久删除 / 清空回收站 / 大文件 abort 都要求查询参数 `time`，漏传是 `400 OSS-001 缺少请求参数：time`；普通文件删除和批量删除不需要。
-- **`name` 是查询参数**：`/api/file/upload?name=xxx`，不是 multipart 字段；不传时用上传文件原本的文件名。
+- **`name` / `project` 是查询参数**：`/api/file/upload?project=images&name=xxx`，不是 multipart 字段；`name` 不传时用上传文件原本的文件名，`project` 不传时用当前 Project。`bucket` 参数不予支持（传了也会被忽略），目标桶永远是当前配置的桶。
 - **上传判重**：同 Project 内内容相同返回 `OSS-304`（哪怕文件名不同）；同名不同内容返回 `OSS-105`。前端应给出“已存在相同文件”或“请修改文件名”的提示，而不是盲目自动重试。
 - **大文件是两条独立列表**：`/api/file/list` 只有普通文件，大文件用 `/api/big-file/list`；但 `/api/file/info|preview|download|delete` 对两者都可用，`share/add` 和回收站也统一处理。
 - **删除默认进回收站**：`DELETE /api/file/delete/...` 不是永久删除；永久删除只能通过回收站的 `trash/delete` / `trash/empty`（均需 `force=true`）。

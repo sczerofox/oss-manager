@@ -111,6 +111,8 @@ public final class HttpTransport implements Transport {
                         null, null, token, config.requestTimeout());
                 case "file.delete_batch" -> json("POST", "/api/file/delete-batch", null,
                         body("identifiers", args.get("identifiers")), token, config.requestTimeout());
+                case "file.scan" -> json("POST", "/api/file/scan", null,
+                        body("password", args.get("password")), token, config.requestTimeout());
                 case "file.upload", "file.upload_big", "file.download", "file.preview" -> unsupported(op);
 
                 case "trash.list" -> json("GET", "/api/trash/list",
@@ -192,14 +194,12 @@ public final class HttpTransport implements Transport {
 
     @Override
     public OssResult<Object> uploadNormal(Path path, byte[] bytes, String fileName, String name,
-                                          String md5, String bucket, String project, String token) {
+                                          String md5, String project, String token) {
         try {
             byte[] content = bytes != null ? bytes : Files.readAllBytes(path);
             String effectiveName = name == null || name.isBlank() ? fileName : name;
             Map<String, Object> query = new LinkedHashMap<>();
-            if (bucket != null && !bucket.isBlank()) {
-                query.put("bucket", bucket);
-            }
+            // 桶固定使用服务端当前上下文，不发送 bucket；project 非空时指定目标 Project
             if (project != null && !project.isBlank()) {
                 query.put("project", project);
             }

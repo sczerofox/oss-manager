@@ -207,6 +207,20 @@ public class UserServiceImpl implements UserService {
         }
     }
 
+    @Override
+    public void verifyPassword(String password) {
+        if (password == null || password.isEmpty()) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT, "口令不能为空");
+        }
+        UserEntity user = userRepository.load();
+        if (!user.hasAccount()) {
+            throw new BizException(ErrorCode.LOGIN_FAILED, "还没有账号");
+        }
+        if (!PasswordUtils.verify(password, user.passwordSalt(), user.passwordHash())) {
+            throw new BizException(ErrorCode.LOGIN_FAILED, "口令不正确");
+        }
+    }
+
     private UserEntity verify(String username, String password) {
         if (username == null || username.isBlank() || password == null || password.isEmpty()) {
             throw new BizException(ErrorCode.INVALID_ARGUMENT, "用户名和口令都不能为空");

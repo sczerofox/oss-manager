@@ -2,6 +2,7 @@ package org.lazy.oss.service;
 
 import org.lazy.oss.data.vo.FileDeleteVO;
 import org.lazy.oss.data.vo.FileBatchDeleteVO;
+import org.lazy.oss.data.vo.FileScanVO;
 import org.lazy.oss.data.vo.FileVO;
 import org.lazy.oss.data.vo.PageVO;
 import org.lazy.oss.entity.FileRecord;
@@ -14,23 +15,40 @@ import java.util.List;
 public interface FileService {
 
     /**
-     * 上传一个文件。
+     * 上传一个文件。目标 Bucket 固定为当前配置的 Bucket，不能通过参数指定。
      *
      * @param input        文件内容
      * @param declaredSize 客户端声明的大小（未知时传 -1）
      * @param originalName 原始文件名（显式 name 为空时使用）
-     * @param bucket       目标 Bucket；空则用当前 Bucket
-     * @param project      目标 Project；空则用当前 Project
+     * @param project      目标 Project；空则用当前 Project（必须在当前 Bucket 下存在）
      * @param name         显式文件名；空则用 originalName
      */
     FileVO upload(InputStream input, long declaredSize, String originalName,
-                  String bucket, String project, String name);
+                  String project, String name);
 
     /**
      * 从 http/https URL 下载并作为普通文件入库。
      * 目标固定为当前 Bucket + 当前 Project；文件名优先用显式 fileName，否则取 URL 路径最后一段。
      */
-    FileVO uploadUrl(String url, String fileName);
+    default FileVO uploadUrl(String url, String fileName) {
+        return uploadUrl(url, fileName, null);
+    }
+
+    /**
+     * 从 http/https URL 下载并作为普通文件入库，可显式指定扩展名。
+     *
+     * @param extension 文件扩展名（可带或不带点）；仅当 fileName 有值且其本身没有扩展名时生效，
+     *                  fileName 为空时忽略
+     */
+    FileVO uploadUrl(String url, String fileName, String extension);
+
+    /**
+     * 扫描当前 Bucket + 当前 Project 目录，把目录下没有元数据的直接普通文件登记进 files 表。
+     *
+     * <p>目录中已有的同名记录或相同内容（MD5）不重复导入；非法文件名、子目录、符号链接与读取失败条目跳过并返回原因。
+     * 本方法不校验口令，调用方（HTTP / IPC 接口）需先用当前账号口令做确认。</p>
+     */
+    FileScanVO scanCurrentProject();
 
     /**
      * 把已经落在临时目录里的文件导入仓库（大文件分片合并后使用）。

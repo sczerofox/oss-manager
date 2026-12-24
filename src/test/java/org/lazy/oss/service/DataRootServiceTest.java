@@ -18,6 +18,7 @@ import org.lazy.oss.io.repository.ShareRepository;
 import org.lazy.oss.io.repository.TrashRepository;
 import org.lazy.oss.io.repository.UserRepository;
 import org.lazy.oss.service.impl.DataRootServiceImpl;
+import org.lazy.oss.util.NetworkUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -75,7 +76,8 @@ class DataRootServiceTest {
 
         ServerEntity server = new ServerConfigRepository(db).load();
         assertTrue(server.enabled());
-        assertEquals("localhost", server.host());
+        assertEquals(NetworkUtils.detectLanIpv4(), server.host(),
+                "首次初始化应自动写入探测到的本机 IPv4（或回退 localhost）");
         assertEquals(4122, server.port());
 
         UserEntity user = new UserRepository(db).load();
@@ -120,7 +122,7 @@ class DataRootServiceTest {
         DataRootPaths paths = paths();
         SqliteDatabase db = database(paths);
         assertTrue(new ServerConfigRepository(db).load().enabled());
-        assertEquals("localhost", new ServerConfigRepository(db).load().host());
+        assertEquals(NetworkUtils.detectLanIpv4(), new ServerConfigRepository(db).load().host());
         assertFalse(new UserRepository(db).load().hasAccount(), "旧 user.json 不应迁移");
         assertTrue(Files.isRegularFile(root.resolve("config/server.json")), "旧文件不应被自动删除");
         assertTrue(Files.isRegularFile(root.resolve("data/user.json")));

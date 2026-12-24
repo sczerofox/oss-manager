@@ -144,7 +144,7 @@ class FileServiceTest {
 
         BizException tooLarge = assertThrows(BizException.class,
                 () -> ctx.files().upload(new ByteArrayInputStream(new byte[10]), 60L * 1024 * 1024,
-                        "big.bin", null, null, null));
+                        "big.bin", null, null));
         assertEquals(ErrorCode.SIZE_LIMIT_EXCEEDED, tooLarge.code());
         assertFalse(Files.exists(ctx.paths().file("pet", "images", "big.bin")));
     }
@@ -209,7 +209,7 @@ class FileServiceTest {
     }
 
     private FileVO upload(Ctx ctx, byte[] bytes, String name) {
-        return ctx.files().upload(new ByteArrayInputStream(bytes), bytes.length, name, null, null, name);
+        return ctx.files().upload(new ByteArrayInputStream(bytes), bytes.length, name, null, name);
     }
 
     private Ctx ctx() {

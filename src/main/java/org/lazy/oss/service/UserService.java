@@ -29,4 +29,7 @@ public interface UserService {
 
     /** 校验请求令牌；无效抛 OSS-018，过期抛 OSS-019。 */
     void authenticate(String token);
+
+    /** 校验当前账号口令（用于危险操作前的手动口令确认）；口令为空抛 OSS-001，不正确抛 OSS-020。 */
+    void verifyPassword(String password);
 }

@@ -211,6 +211,10 @@ public class IpcServiceImpl implements IpcService {
             case "file.download" -> fileDownload(args);
             case "file.delete" -> fileService.delete(identifier(args));
             case "file.delete_batch" -> fileService.deleteBatch(identifiers(args));
+            case "file.scan" -> {
+                userService.verifyPassword(requiredText(args, "password"));
+                yield fileService.scanCurrentProject();
+            }
 
             case "trash.list" -> trashService.list(page(args), size(args));
             case "trash.get" -> trashService.get(requiredText(args, "trash_id"));
@@ -268,12 +272,14 @@ public class IpcServiceImpl implements IpcService {
         }
         Path file = localSource(source);
         String fileName = (name == null || name.isBlank()) ? file.getFileName().toString() : name;
+        // 可选 project（桶固定使用当前 Bucket）；旧客户端不传时沿用当前 Project
+        String project = optionalText(args, "project");
         long size;
         try {
             size = Files.size(file);
             try (InputStream input = Files.newInputStream(file)) {
                 return fileService.upload(input, size, file.getFileName().toString(),
-                        null, null, fileName);
+                        project, fileName);
             }
         } catch (IOException e) {
             throw new BizException(ErrorCode.IO_ERROR, "读取源文件失败：" + file + "，" + e.getMessage());

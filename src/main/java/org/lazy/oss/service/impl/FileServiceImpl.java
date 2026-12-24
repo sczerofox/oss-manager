@@ -5,6 +5,8 @@ import org.lazy.oss.common.log.Log;
 import org.lazy.oss.config.BaseUrlProvider;
 import org.lazy.oss.data.vo.FileBatchDeleteVO;
 import org.lazy.oss.data.vo.FileDeleteVO;
+import org.lazy.oss.data.vo.FileScanSkippedVO;
+import org.lazy.oss.data.vo.FileScanVO;
 import org.lazy.oss.data.vo.FileVO;
 import org.lazy.oss.data.vo.PageVO;
 import org.lazy.oss.entity.ConfigEntity;
@@ -34,6 +36,7 @@ import java.io.InputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -42,7 +45,9 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * 文件业务：上传入库、列表、查询、下载定位、软删除（移入 trash/.files/ 并写 trash.json）。
@@ -88,9 +93,10 @@ public class FileServiceImpl implements FileService {
 
     @Override
     public FileVO upload(InputStream input, long declaredSize, String originalName,
-                         String bucket, String project, String name) {
+                         String project, String name) {
         ConfigEntity config = configService.get();
-        String targetBucket = resolveBucket(bucket, config);
+        // 上传接口不允许指定 Bucket：固定使用当前配置的 Bucket，只允许指定 Project
+        String targetBucket = resolveBucket(null, config);
         String targetProject = resolveProject(targetBucket, project, config);
         String targetName = (name != null && !name.isBlank()) ? name.trim()
                 : (originalName == null ? "" : originalName.trim());
@@ -113,23 +119,107 @@ public class FileServiceImpl implements FileService {
     }
 
     @Override
-    public FileVO uploadUrl(String url, String fileName) {
+    public FileScanVO scanCurrentProject() {
+        ConfigEntity config = configService.get();
+        String targetBucket = resolveBucket(null, config);
+        String targetProject = resolveProject(targetBucket, null, config);
+        Path projectDir = paths.projectDir(targetBucket, targetProject);
+
+        List<Path> entries;
+        try (Stream<Path> stream = Files.list(projectDir)) {
+            entries = stream.sorted(Comparator.comparing(
+                    path -> NameUtils.foldAsciiLower(path.getFileName().toString()))).toList();
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.IO_ERROR,
+                    "读取项目目录失败：" + projectDir + "，" + e.getMessage());
+        }
+
+        synchronized (lock) {
+            FileIndex index = fileIndexRepository.load();
+            List<FileRecord> records = new ArrayList<>(index.files());
+            Set<String> knownNames = new HashSet<>();
+            Set<String> knownMd5 = new HashSet<>();
+            // 普通文件与大文件共用同一个项目作用域判重（与上传规则保持一致）
+            for (FileRecord existing : fileCatalog.activeIn(targetBucket, targetProject)) {
+                knownNames.add(NameUtils.foldAsciiLower(existing.fileName()));
+                if (existing.md5() != null && !existing.md5().isBlank()) {
+                    knownMd5.add(existing.md5().toLowerCase(Locale.ROOT));
+                }
+            }
+
+            String lastId = index.lastId();
+            int imported = 0;
+            List<FileScanSkippedVO> skipped = new ArrayList<>();
+            for (Path entry : entries) {
+                String fileName = entry.getFileName().toString();
+                if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                    skipped.add(new FileScanSkippedVO(fileName,
+                            "不是普通文件（子目录、符号链接等不导入）"));
+                    continue;
+                }
+                try {
+                    NameUtils.validateFileName(fileName);
+                } catch (BizException e) {
+                    skipped.add(new FileScanSkippedVO(fileName, e.getMessage()));
+                    continue;
+                }
+                String foldedName = NameUtils.foldAsciiLower(fileName);
+                if (knownNames.contains(foldedName)) {
+                    skipped.add(new FileScanSkippedVO(fileName, "已有同名文件记录，跳过"));
+                    continue;
+                }
+                long size;
+                String md5;
+                try {
+                    md5 = md5Hex(entry);
+                    size = Files.size(entry);
+                } catch (IOException e) {
+                    skipped.add(new FileScanSkippedVO(fileName, "读取文件失败：" + e.getMessage()));
+                    continue;
+                }
+                String foldedMd5 = md5.toLowerCase(Locale.ROOT);
+                if (knownMd5.contains(foldedMd5)) {
+                    skipped.add(new FileScanSkippedVO(fileName,
+                            "与已存在文件内容相同（MD5 重复），跳过"));
+                    continue;
+                }
+                String fileId = IdUtils.nextFileId(new FileIndex(1, lastId, records));
+                records.add(new FileRecord(fileId, config.currentUser(), targetBucket, targetProject,
+                        fileName, FileTypeUtils.extensionOf(fileName),
+                        FileTypeUtils.fileTypeOf(fileName), size, md5, false, "", ""));
+                knownNames.add(foldedName);
+                knownMd5.add(foldedMd5);
+                lastId = fileId;
+                imported++;
+            }
+            if (imported > 0) {
+                fileIndexRepository.save(new FileIndex(1, lastId, records));
+            }
+            return new FileScanVO(targetBucket, targetProject, entries.size(), imported,
+                    skipped.size(), List.copyOf(skipped));
+        }
+    }
+
+    @Override
+    public FileVO uploadUrl(String url, String fileName, String extension) {
         ConfigEntity config = configService.get();
         String targetBucket = resolveBucket(null, config);
         String targetProject = resolveProject(targetBucket, null, config);
         URI source = UrlUtils.parseHttpUrl(url);
         String urlName = UrlUtils.fileNameOf(source);
-        String targetName = fileName == null ? "" : fileName.trim();
-        if (targetName.isBlank()) {
-            targetName = urlName;
-        }
+        String requestedName = fileName == null ? "" : fileName.trim();
+        boolean hasExplicitName = !requestedName.isBlank();
+        String targetName = hasExplicitName ? requestedName : urlName;
         NameUtils.validateFileName(targetName);
+        // file_name 为空时扩展名参数不生效（直接忽略，不做校验）
+        String explicitExtension = hasExplicitName ? normalizeExtension(extension) : "";
 
         long maxBytes = config.maxUploadSize() > 0
                 ? config.maxUploadSize() : ConfigEntity.DEFAULT_MAX_UPLOAD_SIZE;
         FileStorage.StoredFile stored = remoteFileDownloader.download(source, maxBytes);
         try {
-            String finalName = appendInferredExtension(targetName, urlName, stored.path());
+            String finalName = appendInferredExtension(targetName, urlName, stored.path(),
+                    explicitExtension);
             return commitNormal(stored.path(), stored.size(), stored.md5(),
                     targetBucket, targetProject, finalName, config.currentUser());
         } catch (RuntimeException e) {
@@ -138,16 +228,36 @@ public class FileServiceImpl implements FileService {
         }
     }
 
+    /** 规范化显式扩展名：去首尾空白与前导点，只允许 1～16 位字母数字，返回小写带点形式（如 .jpg）。 */
+    private static String normalizeExtension(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String value = raw.trim();
+        while (value.startsWith(".")) {
+            value = value.substring(1);
+        }
+        if (value.isEmpty() || value.length() > 16 || !value.matches("[A-Za-z0-9]+")) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT,
+                    "文件扩展名非法（只允许 1-16 位字母或数字，可带前导点）：" + raw);
+        }
+        return "." + value.toLowerCase(Locale.ROOT);
+    }
+
     /**
-     * 文件名未带扩展名时自动补全：先沿用 URL 路径最后一段的后缀，
-     * URL 无后缀（如 hash 链接）时按下载内容的文件头魔数识别（如 JPEG → .jpg）；
-     * 都识别不出时保持原名。已带扩展名时原样返回。
+     * 文件名未带扩展名时补全：优先使用请求显式指定的 extension；
+     * 未指定时先沿用 URL 路径最后一段的后缀，URL 无后缀（如 hash 链接）时按下载内容的文件头魔数识别
+     * （如 JPEG → .jpg、WEBP → .webp）；都识别不出时保持原名。已带扩展名时原样返回。
      */
-    private static String appendInferredExtension(String targetName, String urlName, Path storedPath) {
+    private static String appendInferredExtension(String targetName, String urlName, Path storedPath,
+                                                  String explicitExtension) {
         if (!FileTypeUtils.extensionOf(targetName).isEmpty()) {
             return targetName;
         }
-        String extension = FileTypeUtils.extensionOf(urlName);
+        String extension = explicitExtension == null ? "" : explicitExtension;
+        if (extension.isEmpty()) {
+            extension = FileTypeUtils.extensionOf(urlName);
+        }
         if (extension.isEmpty()) {
             extension = FileTypeUtils.sniffExtension(storedPath);
         }
@@ -590,6 +700,14 @@ public class FileServiceImpl implements FileService {
     }
 
     private static String md5Of(Path source) {
+        try {
+            return md5Hex(source);
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.IO_ERROR, "读取临时文件失败：" + e.getMessage());
+        }
+    }
+
+    private static String md5Hex(Path source) throws IOException {
         try (InputStream input = Files.newInputStream(source)) {
             MessageDigest md5 = MessageDigest.getInstance("MD5");
             byte[] buffer = new byte[64 * 1024];
@@ -600,8 +718,6 @@ public class FileServiceImpl implements FileService {
             return HexFormat.of().formatHex(md5.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("当前 JDK 不支持 MD5", e);
-        } catch (IOException e) {
-            throw new BizException(ErrorCode.IO_ERROR, "读取临时文件失败：" + e.getMessage());
         }
     }
 

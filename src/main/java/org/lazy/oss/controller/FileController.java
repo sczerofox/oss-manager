@@ -4,9 +4,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.lazy.oss.common.ApiResponse;
 import org.lazy.oss.common.error.ErrorCode;
 import org.lazy.oss.data.dto.DeleteFilesRequest;
+import org.lazy.oss.data.dto.FileScanRequest;
 import org.lazy.oss.data.dto.UploadUrlRequest;
 import org.lazy.oss.exception.BizException;
 import org.lazy.oss.service.FileService;
+import org.lazy.oss.service.UserService;
 import org.lazy.oss.util.FileTypeUtils;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -53,28 +55,46 @@ import java.util.List;
 public class FileController {
 
     private final FileService fileService;
+    private final UserService userService;
 
-    public FileController(FileService fileService) {
+    public FileController(FileService fileService, UserService userService) {
         this.fileService = fileService;
+        this.userService = userService;
     }
 
-    /** 基础上传：multipart/form-data，字段名 file；可选 bucket / project / name。 */
+    /**
+     * 基础上传：multipart/form-data，字段名 file；可选查询参数 project / name。
+     * 目标 Bucket 固定为当前配置的 Bucket（请求里的 bucket 参数会被忽略）。
+     */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse upload(@RequestPart("file") MultipartFile file,
-                              @RequestParam(required = false) String bucket,
                               @RequestParam(required = false) String project,
                               @RequestParam(required = false) String name) throws IOException {
         return ApiResponse.ok(fileService.upload(file.getInputStream(), file.getSize(),
-                file.getOriginalFilename(), bucket, project, name));
+                file.getOriginalFilename(), project, name));
     }
 
-    /** URL 上传：JSON {url, file_name}，目标固定为当前 Bucket + 当前 Project。 */
+    /**
+     * 扫描当前 Bucket + 当前 Project 目录，把目录里没有元数据的文件导入 files 表。
+     * 请求体必须带当前账号口令 password 做二次确认。
+     */
+    @PostMapping("/scan")
+    public ApiResponse scan(@RequestBody(required = false) FileScanRequest request) {
+        if (request == null) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT, "请求体不能为空");
+        }
+        userService.verifyPassword(request.password());
+        return ApiResponse.ok(fileService.scanCurrentProject());
+    }
+
+    /** URL 上传：JSON {url, file_name, extension}，目标固定为当前 Bucket + 当前 Project。 */
     @PostMapping("/upload-url")
     public ApiResponse uploadUrl(@RequestBody UploadUrlRequest request) {
         if (request == null) {
             throw new BizException(ErrorCode.INVALID_ARGUMENT, "请求体不能为空");
         }
-        return ApiResponse.ok(fileService.uploadUrl(request.url(), request.fileName()));
+        return ApiResponse.ok(fileService.uploadUrl(request.url(), request.fileName(),
+                request.extension()));
     }
 
     /** 只列当前 Bucket + 当前 Project 下的文件；sort=name/size/id，search 匹配文件名或 file_id。 */

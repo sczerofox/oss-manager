@@ -313,8 +313,17 @@ public class SqliteDatabase {
      * 数据库损坏或结构非法时抛 {@link BizException}（不静默重置）。</p>
      */
     public static ServerEntity readServerConfig(Path databaseFile) {
+        return readServerConfig(databaseFile, "localhost");
+    }
+
+    /**
+     * 读取 server_config；数据库文件、表或记录不存在时返回以 defaultHost 为 host 的默认配置
+     * （不创建任何文件）。已有记录时原样使用记录里的 host。
+     */
+    public static ServerEntity readServerConfig(Path databaseFile, String defaultHost) {
+        ServerEntity defaults = ServerEntity.defaults(defaultHost);
         if (databaseFile == null || !Files.exists(databaseFile)) {
-            return ServerEntity.defaults();
+            return defaults;
         }
         try (Connection conn = DriverManager.getConnection(
                 "jdbc:sqlite:" + databaseFile.toAbsolutePath());
@@ -322,13 +331,13 @@ public class SqliteDatabase {
             try (ResultSet check = statement.executeQuery(
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'server_config'")) {
                 if (!check.next()) {
-                    return ServerEntity.defaults();
+                    return defaults;
                 }
             }
             try (ResultSet rs = statement.executeQuery(
                     "SELECT version, enabled, host, port FROM server_config WHERE id = 1")) {
                 if (!rs.next()) {
-                    return ServerEntity.defaults();
+                    return defaults;
                 }
                 return new ServerEntity(rs.getInt("version"), rs.getInt("enabled") != 0,
                         rs.getString("host"), rs.getInt("port")).normalized();

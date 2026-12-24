@@ -158,6 +158,13 @@ ShareCreateInfo share = oss.createShare(file.fileId(), 7, 100).orThrow();
 Path shared = Path.of("D:/tmp/shared.pdf");
 oss.downloadShare(share.token(), shared).orThrow();             // 公开分享下载
 oss.deleteFile(file.fileId()).orThrow();
+
+// 上传到当前桶下的指定项目（project 可选，桶固定为当前配置的桶）
+FileInfo archived = oss.upload(Path.of("D:/data/report.pdf"), "report.pdf", "archive").orThrow();
+
+// 扫描当前桶 + 当前项目目录，导入无元数据的文件（需当前账号口令确认）
+FileScanInfo scan = oss.scanFiles("123456").orThrow();
+System.out.println(scan.imported() + " imported, " + scan.skipped() + " skipped");
 ```
 
 完整 API 与结果模型见 [oss-java.md](oss-java.md)。

@@ -279,9 +279,12 @@ System.out.println(changed.dataDeleted());
 
 | 方法 | 说明 |
 |---|---|
-| `upload(Path)` / `upload(Path, name)` | 上传本地文件到当前桶/项目 |
-| `upload(fileName, byte[])` / `upload(fileName, byte[], name)` | 上传内存字节 |
+| `upload(Path)` / `upload(Path, name)` | 上传本地文件到当前桶 + 当前项目 |
+| `upload(Path, name, project)` / `uploadToProject(Path, project)` | 上传本地文件到当前桶的指定项目（桶不能指定） |
+| `upload(fileName, byte[])` / `upload(fileName, byte[], name)` | 上传内存字节到当前桶 + 当前项目 |
+| `upload(fileName, byte[], name, project)` / `uploadToProject(fileName, byte[], project)` | 上传内存字节到当前桶的指定项目（桶不能指定） |
 | `uploadUrl(url)` / `uploadUrl(url, fileName)` | 服务端按 URL 拉取并保存文件 |
+| `scanFiles(password)` | 扫描当前桶+当前项目的磁盘目录，导入无元数据的直接文件；`password` 为当前账号口令（返回值 `FileScanInfo`） |
 | `listFiles()` / `listFiles(page, size)` / `listFiles(page, size, sort, search)` | 普通文件分页；`sort` 支持 `name/size/id` |
 | `listBigFiles()` / `listBigFiles(page, size, sort, search)` | 只列出大文件记录 |
 | `getFile(identifier)` | 文件 ID 或文件名（在当前桶/项目内查找） |
@@ -294,8 +297,24 @@ System.out.println(changed.dataDeleted());
 `identifier` 既可以是 `oss-file-...` / `oss-big-file-...` 文件 ID，也可以是文件名。文件名只在当前桶和当前项目内解析，所以 `autoContext` 或显式 `useProject` 很重要。
 
 ```java
-// 上传
+// 上传到当前桶 + 当前项目
 FileInfo saved = oss.upload(Path.of("D:/data/a.txt"), "a.txt").orThrow();
+
+// 上传到当前桶下的指定项目（project 可选；bucket 固定用当前配置的桶，SDK 不提供指定 bucket 的参数）
+FileInfo toOther = oss.upload(Path.of("D:/data/a.txt"), "a.txt", "other").orThrow();
+FileInfo toOther2 = oss.uploadToProject(Path.of("D:/data/a.txt"), "other").orThrow();
+FileInfo bytesToOther = oss.upload("note.txt", bytes, null, "other").orThrow();
+FileInfo bytesToOther2 = oss.uploadToProject("note.txt", bytes, "other").orThrow();
+// project 必须已存在于当前桶下；不存在的项目返回 OSS-204；
+// 指定 project 只影响本次上传的落点与判重范围，不会改变服务端当前上下文。
+```
+
+// 扫描当前桶+当前项目目录，导入直接拷贝进来但 files 表里没有记录的文件（需当前账号口令确认）
+FileScanInfo scan = oss.scanFiles("123456").orThrow();
+System.out.println("scanned=" + scan.scanned() + ", imported=" + scan.imported()
+        + ", skipped=" + scan.skipped());
+scan.skippedItems().forEach(item ->
+        System.out.println("跳过 " + item.fileName() + "：" + item.reason()));
 
 // 列出并查找
 OssPage<FileInfo> page = oss.listFiles(1, 20, "name", "a").orThrow();

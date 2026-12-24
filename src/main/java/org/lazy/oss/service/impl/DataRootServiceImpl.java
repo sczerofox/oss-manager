@@ -11,6 +11,7 @@ import org.lazy.oss.io.SqliteDatabase;
 import org.lazy.oss.io.repository.ConfigRepository;
 import org.lazy.oss.io.repository.ServerConfigRepository;
 import org.lazy.oss.service.DataRootService;
+import org.lazy.oss.util.NetworkUtils;
 import org.slf4j.Logger;
 import org.springframework.stereotype.Service;
 
@@ -61,7 +62,9 @@ public class DataRootServiceImpl implements DataRootService {
             configRepository.save(ConfigEntity.defaults());
         }
         if (!serverConfigRepository.exists()) {
-            serverConfigRepository.save(ServerEntity.defaults());
+            // 首次初始化：自动探测本机局域网 IPv4 写入 server_config.host（探测不到回退 localhost）；
+            // 已有记录不覆盖，之后可通过 PUT /api/config/server 或 sqlite 手工修改
+            serverConfigRepository.save(ServerEntity.defaults(NetworkUtils.detectLanIpv4()));
         }
 
         ready = true;

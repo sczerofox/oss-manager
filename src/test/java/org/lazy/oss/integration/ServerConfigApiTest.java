@@ -1,6 +1,7 @@
 package org.lazy.oss.integration;
 
 import org.junit.jupiter.api.Test;
+import org.lazy.oss.util.NetworkUtils;
 import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -57,7 +58,7 @@ class ServerConfigApiTest {
         String token = TestAuth.token(client, mapper, port);
         JsonNode initial = json(send("GET", "/api/config/server", null, token)).path("data");
         assertTrue(initial.path("enabled").asBoolean());
-        assertEquals("localhost", initial.path("host").asString());
+        assertEquals(NetworkUtils.detectLanIpv4(), initial.path("host").asString());
         assertEquals(4122, initial.path("port").asInt());
         assertFalse(initial.path("restart_required").asBoolean());
 

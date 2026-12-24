@@ -4,6 +4,7 @@ import org.lazy.oss.entity.ServerEntity;
 import org.lazy.oss.io.DataRootPaths;
 import org.lazy.oss.io.SqliteDatabase;
 import org.lazy.oss.util.HostUtils;
+import org.lazy.oss.util.NetworkUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.SimpleCommandLinePropertySource;
 import org.springframework.core.env.StandardEnvironment;
@@ -60,10 +61,14 @@ public final class ServerStartupConfig {
         return new Plan(root, server.enabled(), server.host(), port, portExplicit);
     }
 
-    /** 读取 &lt;root&gt;/data/oss.db 的 server_config；数据库/表/行不存在时返回默认配置（不创建文件）。 */
+    /**
+     * 读取 &lt;root&gt;/data/oss.db 的 server_config；数据库/表/行不存在时先自动探测本机局域网 IPv4
+     * 作为默认 host（探测不到回退 localhost），不创建任何文件。已有记录原样使用。
+     */
     public static ServerEntity load(Path root) {
         ServerEntity entity = SqliteDatabase.readServerConfig(
-                root.resolve("data").resolve(DataRootPaths.DATABASE_NAME));
+                root.resolve("data").resolve(DataRootPaths.DATABASE_NAME),
+                NetworkUtils.detectLanIpv4());
         return new ServerEntity(entity.version(), entity.enabled(),
                 HostUtils.validateHost(entity.host()), entity.port());
     }

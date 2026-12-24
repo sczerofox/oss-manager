@@ -7,6 +7,7 @@ import org.lazy.oss.exception.BizException;
 import org.lazy.oss.io.DataRootPaths;
 import org.lazy.oss.io.SqliteDatabase;
 import org.lazy.oss.io.repository.ServerConfigRepository;
+import org.lazy.oss.util.NetworkUtils;
 import org.springframework.mock.env.MockEnvironment;
 
 import java.io.IOException;
@@ -29,12 +30,13 @@ class ServerStartupConfigTest {
     void missingDatabaseUsesDefaultsWithoutCreatingFile() {
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
 
+        String expectedHost = NetworkUtils.detectLanIpv4();
         assertTrue(plan.enabled());
-        assertEquals("localhost", plan.host());
+        assertEquals(expectedHost, plan.host());
         assertEquals(4122, plan.port());
         assertFalse(plan.portExplicit());
         assertEquals(4122, plan.defaultProperties().get("server.port"));
-        assertEquals("localhost", plan.defaultProperties().get("server.address"));
+        assertEquals(expectedHost, plan.defaultProperties().get("server.address"));
         assertFalse(plan.defaultProperties().containsKey("spring.main.web-application-type"));
         assertFalse(Files.exists(root.resolve("data/oss.db")), "解析配置不应创建数据库文件");
     }
@@ -65,7 +67,7 @@ class ServerStartupConfigTest {
         ServerEntity server = ServerStartupConfig.load(root);
 
         assertTrue(server.enabled());
-        assertEquals("localhost", server.host());
+        assertEquals(NetworkUtils.detectLanIpv4(), server.host());
         assertEquals(4122, server.port());
     }
 
