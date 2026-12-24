@@ -357,12 +357,15 @@ config set server_port <port>
 system ping
 system status
 system consistency
+system link-consistency
+system link-consistency repair <password>
 ```
 
 - `system ping`：健康检查，返回字符串 `"服务正常"`。
 - `system status`：与 HTTP `/api/system/status` 相同的数据（服务状态、当前上下文、配置等）。
 - `system consistency`：只读数据一致性检查。报告中的 `consistent=false` 表示发现异常；**服务端不会自动删除、覆盖或修复数据**。CLI 可根据报告设置退出码 6，但不改变服务端数据。
-- 链接一致性：`system.link_consistency` 只读检查持久化链接（当前为 `user_account.avatar`）前缀是否与当前访问前缀一致；`system.link_consistency.repair` 传 `password`，校验当前账号口令后批量修正前缀。已分发出去的旧地址无法由服务端改写。
+- `system link-consistency`：只读链接一致性检查，对应 op `system.link_consistency`；检查持久化链接（当前为 `user_account.avatar`）前缀是否与当前访问前缀一致。
+- `system link-consistency repair <password>`：对应 op `system.link_consistency.repair`；校验当前账号口令（为空 `OSS-001`、错误 `OSS-020`）后，把持久化链接前缀批量改为当前 `base_url`（保留路径与查询参数）。已分发出去的旧地址无法由服务端改写。
 
 ### 4.9 本地命令与 service
 
