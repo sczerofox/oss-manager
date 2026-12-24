@@ -457,13 +457,13 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 |---|---|
 | `oss-manager.name` | `oss-manager` |
 | `oss-manager.author` | `lazy` |
-| `oss-manager.version` | `1.0.0` |
+| `oss-manager.version` | `2.0.0` |
 
 ```text
      ████     ████
     ░██░██   ██░██                                       █████
     ...
-    :: oss-manager  v1.0.0 ::
+    :: oss-manager  v2.0.0 ::
     作者 lazy    Spring Boot 4.2.0    Java 25
     监听 localhost:4122    数据根 D:\Data\Temp\CPPLangProjectTest\oss
 ```

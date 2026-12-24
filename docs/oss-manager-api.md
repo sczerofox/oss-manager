@@ -1160,8 +1160,8 @@ Content-Type: application/json
 ```json
 {
   "share_id": "oss-share-20261218-1",
-  "token": "62193b4a82f51980672ef5e30e0f16b9",
-  "share_url": "http://localhost:4122/api/share/s/62193b4a82f51980672ef5e30e0f16b9",
+  "token": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "share_url": "http://localhost:4122/api/share/s/a1b2c3d4e5f60718293a4b5c6d7e8f90",
   "file_id": "oss-file-20261218-1",
   "file_name": "hello.txt",
   "expire_time": "2026-12-25T00:35:46",
@@ -1183,8 +1183,8 @@ X-OSS-Token: <token>
 ```json
 {
   "share_id": "oss-share-20261218-2",
-  "token": "00c9677d4834efc667292c631e8c3999",
-  "share_url": "http://localhost:4122/api/share/s/00c9677d4834efc667292c631e8c3999",
+  "token": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+  "share_url": "http://localhost:4122/api/share/s/f0e1d2c3b4a5968778695a4b3c2d1e0f",
   "file_id": "oss-file-20261218-2",
   "file_name": "hello.txt",
   "bucket": "pet",

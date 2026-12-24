@@ -32,7 +32,7 @@ public class StartBanner implements Banner {
     public void printBanner(Environment environment, Class<?> sourceClass, PrintStream out) {
         String name = text(environment, "oss-manager.name", "oss-manager");
         String author = text(environment, "oss-manager.author", "lazy");
-        String version = text(environment, "oss-manager.version", "1.0.0");
+        String version = text(environment, "oss-manager.version", "2.0.0");
         String port = text(environment, "server.port", "4122");
         String host = text(environment, "server.address", "localhost");
         boolean disabled = "none".equalsIgnoreCase(

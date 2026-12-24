@@ -1,4 +1,4 @@
-# oss‑1.0.0.jar CentOS7 部署总结（备份文档）
+# oss-manager‑2.0.0.jar CentOS7 部署总结（备份文档）
 
 >
 > 虚拟机IP：`172.20.10.10`
@@ -173,7 +173,7 @@ http://172.20.10.10:4122/api/system/ping
 
 ```
 /home/lazy/oss-manager
-├── oss-manager‑1.0.0.jar    # 程序包
+├── oss-manager‑2.0.0.jar    # 程序包
 ├── data/                    # SQLite：oss.db（config/server_config/user_account/files/big_files/share_records/trash_records/big_file_sessions）
 ├── repository/              # 真实文件存储
 ├── log/                     # 日志
