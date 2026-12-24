@@ -123,7 +123,7 @@ oss-manager-cli.exe                          # 进入交互式命令行
 | `trash` | `list`、`get`、`restore`、`delete`、`empty` | `trash.list`、`trash.get`、`trash.restore`、`trash.delete`、`trash.empty` |
 | `share` | `create`、`list`、`get`、`delete`、`download` | `share.create`、`share.list`、`share.get`、`share.delete`、`share.download` |
 | `config` | `list`、`set` | `config.get`/`config.list`、`config.set_max_upload_size`、`config.set_token_ttl`、`config.server.set` |
-| `system` | `ping`、`status`、`consistency` | `system.ping`、`system.status`、`system.consistency` |
+| `system` | `ping`、`status`、`consistency`、`link-consistency` | `system.ping`、`system.status`、`system.consistency`、`system.link_consistency`、`system.link_consistency.repair` |
 | 本地命令 | `help`、`version`、`exit`、`service`、`log` | 无 IPC op |
 
 不提供：`login`/`logout` 登录门禁、多用户与权限管理、旧版 `upload pause`、`service install/uninstall` 等 FMT 专属命令。`service` 和 `log` 可以由 CLI 项目按自己的部署方式实现，本协议不定义它们的 IPC 操作。
@@ -362,6 +362,7 @@ system consistency
 - `system ping`：健康检查，返回字符串 `"服务正常"`。
 - `system status`：与 HTTP `/api/system/status` 相同的数据（服务状态、当前上下文、配置等）。
 - `system consistency`：只读数据一致性检查。报告中的 `consistent=false` 表示发现异常；**服务端不会自动删除、覆盖或修复数据**。CLI 可根据报告设置退出码 6，但不改变服务端数据。
+- 链接一致性：`system.link_consistency` 只读检查持久化链接（当前为 `user_account.avatar`）前缀是否与当前访问前缀一致；`system.link_consistency.repair` 传 `password`，校验当前账号口令后批量修正前缀。已分发出去的旧地址无法由服务端改写。
 
 ### 4.9 本地命令与 service
 
@@ -463,6 +464,8 @@ system consistency
 | `system.ping` | 无 | `"服务正常"` |
 | `system.status` | 无 | 与 HTTP 状态对象相同 |
 | `system.consistency` | 无 | 只读一致性报告 |
+| `system.link_consistency` | 无 | 链接一致性检查报告（持久化链接前缀 vs 当前访问前缀） |
+| `system.link_consistency.repair` | `password` | 口令确认后批量修正持久化链接前缀，返回 `{updated_count, base_url, message, report}`；口令为空 `OSS-001`，错误 `OSS-020` |
 | `user.check` | 无 | `{normal, username, message, password_changed}`；公开；检测账号是否存在且信息完整 |
 | `user.create` | `username`、`password` | `UserVO`；公开；仅当无账号且 `data/oss.db` 的 `files` 表无记录时成功 |
 | `user.login` | `username`、`password` | `LoginVO`，含 `token`、`token_issued_at`、`token_expires_at` |
@@ -472,7 +475,7 @@ system consistency
 | `user.verify_password` | `password` | `{valid, message}`；校验当前账号口令（批量上传等操作前确认），不改 token；口令为空 `OSS-001`，错误 `OSS-020` |
 | `user.reset` / `user.delete` | 无 | `{username,deleted,message}`；公开；删除账号与全部业务数据并重建空骨架 |
 
-注：`hello`、`system.ping`、`user.check`、`user.create`、`user.login`、`user.reset`、`user.delete` 不需要 token；`system.status`、`system.consistency`、`user.profile`、`user.update`、`user.password`、`user.token.renew` 需要 token。
+注：`hello`、`system.ping`、`user.check`、`user.create`、`user.login`、`user.reset`、`user.delete` 不需要 token；`system.status`、`system.consistency`、`system.link_consistency`、`system.link_consistency.repair`、`user.profile`、`user.update`、`user.password`、`user.token.renew` 需要 token。
 
 #### 5.4.2 Bucket / Project
 

@@ -20,6 +20,7 @@ import org.lazy.oss.service.ConfigService;
 import org.lazy.oss.service.ConsistencyService;
 import org.lazy.oss.service.FileService;
 import org.lazy.oss.service.IpcService;
+import org.lazy.oss.service.LinkConsistencyService;
 import org.lazy.oss.service.ProjectService;
 import org.lazy.oss.service.ServerConfigService;
 import org.lazy.oss.service.ShareService;
@@ -80,6 +81,7 @@ public class IpcServiceImpl implements IpcService {
     private final ServerConfigService serverConfigService;
     private final SystemService systemService;
     private final ConsistencyService consistencyService;
+    private final LinkConsistencyService linkConsistencyService;
     private final RepositoryScanner scanner;
     private final DataRootPaths paths;
     private final IpcProperties ipcProperties;
@@ -96,6 +98,7 @@ public class IpcServiceImpl implements IpcService {
                           ServerConfigService serverConfigService,
                           SystemService systemService,
                           ConsistencyService consistencyService,
+                          LinkConsistencyService linkConsistencyService,
                           RepositoryScanner scanner,
                           DataRootPaths paths,
                           IpcProperties ipcProperties,
@@ -111,6 +114,7 @@ public class IpcServiceImpl implements IpcService {
         this.serverConfigService = serverConfigService;
         this.systemService = systemService;
         this.consistencyService = consistencyService;
+        this.linkConsistencyService = linkConsistencyService;
         this.scanner = scanner;
         this.paths = paths;
         this.ipcProperties = ipcProperties;
@@ -171,6 +175,9 @@ public class IpcServiceImpl implements IpcService {
             case "system.ping" -> "服务正常";
             case "system.status" -> systemService.status();
             case "system.consistency" -> consistencyService.check();
+            case "system.link_consistency" -> linkConsistencyService.check();
+            case "system.link_consistency.repair" ->
+                    linkConsistencyService.repair(requiredText(args, "password"));
 
             case "user.login" ->
                     userService.login(requiredText(args, "username"), requiredText(args, "password"));

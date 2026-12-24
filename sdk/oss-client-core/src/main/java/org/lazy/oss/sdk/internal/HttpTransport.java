@@ -51,6 +51,9 @@ public final class HttpTransport implements Transport {
                 case "system.ping" -> json("GET", "/api/system/ping", null, null, token, config.requestTimeout());
                 case "system.status" -> json("GET", "/api/system/status", null, null, token, config.requestTimeout());
                 case "system.consistency" -> json("GET", "/api/system/consistency", null, null, token, config.requestTimeout());
+                case "system.link_consistency" -> json("GET", "/api/system/link-consistency", null, null, token, config.requestTimeout());
+                case "system.link_consistency.repair" -> json("POST", "/api/system/link-consistency/repair", null,
+                        body("password", args.get("password")), token, config.requestTimeout());
                 case "user.login" -> json("POST", "/api/user/login", null,
                         body("username", args.get("username"), "password", args.get("password")),
                         token, config.requestTimeout());

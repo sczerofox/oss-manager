@@ -13,7 +13,7 @@
 4. **服务端没有配置 CORS**。浏览器跨域直接访问会被预检拦截。开发期请用 Vite / Webpack / Nginx 反向代理 `/api`，生产环境由同源网关转发（见 [第 13 节](#13-前端接入注意事项)）。
 5. **文件 `preview_url` / `download_url` 同样需要 `X-OSS-Token`**。不能直接塞进 `<img src>` / `<a href>` / `<video src>`；需 `fetch` 带 header 取 `Blob` 后转 `URL.createObjectURL`，或走公开分享链接。**头像预览是例外**：`/api/temp/preview/user_avatar.<ext>` 无需 token，可直接给 `<img src>`。
 6. **本服务是单账号模型**：一个数据根只有一个账号；登录时若旧令牌仍有效会复用同一令牌。
-7. **用户头像**存放在 `temp/user_avatar.<ext>`（只能有一张图片），上传后预览链接会写入 `data/oss.db` 的 `user_account` 表 `avatar` 字段，详见 [第 10 节](#10-用户头像)。
+7. **用户头像**存放在 `temp/user_avatar.<ext>`（只能有一张图片），上传后预览链接会写入 `data/oss.db` 的 `user_account` 表 `avatar` 字段，详见 [第 10 节](#10-用户头像)。host / port 变更后可用 [第 9.4 节](#94-链接一致性检查与修正) 的链接一致性接口检查并修正旧前缀。
 
 ## 1. 通用约定
 
@@ -162,6 +162,8 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 | GET | `/api/system/ping` | 公开 | 存活探测 |
 | GET | `/api/system/status` | 需要 | 服务与数据根状态 |
 | GET | `/api/system/consistency` | 需要 | 只读一致性检查报告 |
+| GET | `/api/system/link-consistency` | 需要 | 只读链接一致性检查（持久化链接前缀 vs 当前访问前缀） |
+| POST | `/api/system/link-consistency/repair` | 需要 | 口令确认后批量修正持久化链接的访问前缀 |
 
 ## 2. 认证与账号
 
@@ -1310,6 +1312,69 @@ X-OSS-Token: <token>
 - 每个 issue 可能包含：`type`、`category`、`message`、`file_id`、`bucket`、`project`、`file_name`、`share_id`、`trash_id`、`path`、`expected_size`、`actual_size`、`expected_md5`、`actual_md5`。
 - 数据量大时耗时较长，不要在前端主流程里频繁轮询。
 
+### 9.4 链接一致性检查与修正
+
+文件的 `preview_url` / `download_url` 与分享的 `share_url` 都是**响应时按当前监听地址实时生成**的，不写入数据库：修改 `host` / `port` 并重启后，新返回的链接自动使用新前缀，文件本身不受影响。但此前已分发出去的旧链接（例如 `http://192.168.31.50:4122/...`）只有在旧地址仍指向本服务并可达时才能访问；改成 `localhost` 或另一个 IP 后，旧链接无法由服务端改写复活。
+
+当前唯一会持久化完整链接的字段是 `data/oss.db` 的 `user_account.avatar`（头像预览地址）。如果 host / port 变更后不处理，接口返回与页面展示的 `avatar` 仍是旧前缀。下面两个接口用于检查并批量修正这类持久化链接：
+
+```http
+GET /api/system/link-consistency
+X-OSS-Token: <token>
+```
+
+只读检查，响应 `LinkConsistencyReportVO`：
+
+```json
+{
+  "checked_at": "2026-12-25T00:45:00",
+  "consistent": false,
+  "host": "localhost",
+  "port": 4122,
+  "base_url": "http://localhost:4122",
+  "total_links": 1,
+  "mismatch_count": 1,
+  "links": [
+    {
+      "type": "avatar",
+      "location": "user_account.avatar",
+      "description": "用户头像",
+      "stored_url": "http://192.168.31.50:4122/api/temp/preview/user_avatar.jpg",
+      "stored_prefix": "http://192.168.31.50:4122",
+      "expected_url": "http://localhost:4122/api/temp/preview/user_avatar.jpg",
+      "consistent": false
+    }
+  ]
+}
+```
+
+- `consistent=true` 表示所有持久化链接前缀均与当前 `base_url` 一致；未设置头像时 `total_links=0`、`links=[]`、`consistent=true`。
+- 比较的是完整链接：`stored_url` 的协议、host、port 或路径与当前前缀推导出的 `expected_url` 不一致都会标记为 `consistent=false`；`stored_prefix` 是提取出的旧访问前缀。
+
+```http
+POST /api/system/link-consistency/repair
+X-OSS-Token: <token>
+Content-Type: application/json
+
+{"password":"123456"}
+```
+
+- 先校验当前账号口令（与 `POST /api/user/verify-password` 相同规则：为空 `400 OSS-001`，错误 `401 OSS-020`，缺少请求体 `400 OSS-001`）；校验失败不修改任何数据。
+- 校验通过后，把所有持久化链接的访问前缀替换为当前 `base_url`，保留路径与查询参数（如 `?v=123`），并返回修正后的报告：
+
+```json
+{
+  "updated_count": 1,
+  "base_url": "http://localhost:4122",
+  "message": "已修正 1 条链接前缀，当前访问前缀：http://localhost:4122",
+  "report": { "consistent": true, "mismatch_count": 0, "links": [ "..."] }
+}
+```
+
+- 没有需要修正的链接时返回 `200`、`updated_count=0`、`message="所有链接前缀已一致，无需修改"`。
+- 修正只影响服务端持久化的链接；浏览器已保存的旧链接、第三方文档里的旧地址不会因此改变，需要改用新地址访问。头像上传本身也会使用当前 `base_url` 重新写入 `avatar`。
+- 修正后前端应重新拉取 `GET /api/user`（或 `GET /api/system/status`）刷新本地保存的 `avatar`。
+
 ## 10. 用户头像
 
 头像存储规则：整个数据根只保留一张头像，固定存放在 `temp/` 根目录，文件名为 `user_avatar.<ext>`（扩展名由真实图片内容决定）；`data/oss.db` 的 `user_account` 表 `avatar` 字段保存公开预览的完整 URL。`GET /api/user`、登录与续期响应中的 `avatar` 字段同步返回该链接，未设置时为空字符串 `""`。
@@ -1585,6 +1650,7 @@ async function downloadFile(fileId, fileName) {
 - **请求体 JSON 字段**：全部 snake_case；注意区分 `file_id` / `file_name`、`expire_days` / `max_downloads`、`old_password` / `new_password`、`token_ttl_seconds`、`max_upload_size`、`chunk_size`、`upload_id`。
 - **改配置选接口**：`PUT /api/config` 是 `data/oss.db` 的 `config` 表 的通用部分更新（大小字段支持 `"10MB"` 或整数字节，校验失败整次不生效）；`PUT /api/config/server` 修改 `data/oss.db 的 server_config 表`（需重启生效，响应里看 `restart_required`）。只读字段 `version`、`current_user` 不能通过配置接口修改。
 - **状态展示**：`GET /api/system/status` 返回数据根、目录与 `data/oss.db` 状态，适合做“系统自检”页；`consistency` 适合诊断页，不要在主列表轮询。
+- **host/port 变更后**：新生成的文件 / 分享链接自动使用新前缀；旧链接只有旧地址仍可达时才能访问。系统内持久化的旧链接（当前为头像 `avatar`）可在系统状态页的“链接一致性”中检查，输入当前账号口令后批量修正为当前前缀；已发给别人的旧地址无法由服务端改写。
 - **头像上传**：请求字段是 `file`；只认真实图片内容，不认文件名后缀；上传成功会删除 `temp/` 旧头像并更新 `data/oss.db` 的 `user_account` 表 `avatar`，前端拿到响应后应刷新 `user.avatar`（或直接使用响应里的 `avatar`）。头像上传需要 token，预览不需要。
 
 ## 14. 相关文档

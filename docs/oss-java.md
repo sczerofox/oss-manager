@@ -231,6 +231,8 @@ SDK 不打印日志，也不捕获业务异常；请按项目需要处理返回�
 | `ping()` | 公开健康检查，返回服务端消息字符串 |
 | `status()` | `SystemStatusInfo`：主机、端口、数据目录、配置、当前用户 |
 | `consistency()` | `ConsistencyReportInfo`：只读数据一致性报告 |
+| `linkConsistency()` | `LinkConsistencyReportInfo`：只读链接一致性检查（持久化链接前缀 vs 当前访问前缀） |
+| `repairLinkConsistency(password)` | 口令确认后批量修正持久化链接前缀，返回 `LinkConsistencyRepairInfo(updatedCount, baseUrl, message, report)`；空口令 `OSS-001`，错口令 `OSS-020` |
 
 ### 5.2 用户
 

@@ -272,6 +272,8 @@ public class DocumentService {
 oss.ping().orThrow();
 oss.status().orThrow();
 oss.consistency().orThrow();
+oss.linkConsistency().orThrow();                  // 只读检查持久化链接前缀
+oss.repairLinkConsistency("123456").orThrow();    // 口令确认后批量修正为当前访问前缀
 
 // 文件上传、指定项目上传、URL 上传、列表、详情
 FileInfo file = oss.upload(localFile).orThrow();

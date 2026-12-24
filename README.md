@@ -278,6 +278,15 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 该接口**不会自动删除、覆盖或重建任何文件或元数据**；当前版本也不因发现异常而阻断其它写接口，
 只负责检测、记录日志和返回报告。
 
+## 链接一致性
+
+文件的预览 / 下载链接与分享链接在响应时按当前 `host + port` 实时生成，不写入数据库；修改监听地址并重启后，新链接自动使用新前缀。系统内持久化的完整链接当前只有 `user_account.avatar`（头像预览地址），host / port 变更后旧前缀会失效：
+
+- `GET /api/system/link-consistency`：只读检查持久化链接前缀是否与当前 `base_url` 一致，返回 `consistent`、`total_links`、`mismatch_count`、`links`；
+- `POST /api/system/link-consistency/repair`：请求体 `{"password":"..."}`，先校验当前账号口令，再把持久化链接前缀批量改为当前 `base_url`（保留路径与查询参数）。
+
+已分发出去的旧地址链接无法由服务端改写；旧地址不再指向本服务时只能使用新地址访问。前端“系统状态与诊断 → 链接一致性”页提供检查与口令确认修正入口。
+
 ## IPC 命名管道（本机 CLI）
 
 完整开发参考见 [docs/ipc-protocol.md](docs/ipc-protocol.md)：包含 CLI 命令、命令到 op 的映射、连接/帧格式、
@@ -315,6 +324,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | GET | `/api/system/ping` | 公开；存活探测，`data` 返回 `"服务正常"` |
 | GET | `/api/system/status` | 数据根、目录/文件是否存在、当前配置与账号，含 `host` / `port` / `base_url` |
 | GET | `/api/system/consistency` | 只读数据一致性检查；返回异常报告，不自动修复 |
+| GET | `/api/system/link-consistency` | 只读链接一致性检查；检查持久化链接前缀是否与当前访问前缀一致 |
+| POST | `/api/system/link-consistency/repair` | 口令确认后批量修正持久化链接前缀 `{"password":"..."}` |
 | GET | `/api/config` | 读取 data/oss.db 的 config 表 |
 | PUT | `/api/config/current` | 切换当前上下文 `{"bucket":"pet","project":"images"}` |
 | PUT | `/api/config/token-ttl` | 修改令牌有效期 `{"token_ttl_seconds":604800}` |

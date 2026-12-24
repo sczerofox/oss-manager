@@ -84,6 +84,22 @@ public final class OssClient implements AutoCloseable {
         return request("system.consistency", args(), ConsistencyReportInfo.class);
     }
 
+    public OssResult<LinkConsistencyReportInfo> linkConsistency() {
+        return request("system.link_consistency", args(), LinkConsistencyReportInfo.class);
+    }
+
+    /**
+     * 校验当前账号口令后，把持久化链接（当前为头像）的访问前缀批量修正为当前监听地址。
+     * 口令为空返回 OSS-001，口令错误返回 OSS-020。
+     */
+    public OssResult<LinkConsistencyRepairInfo> repairLinkConsistency(String password) {
+        if (password == null || password.isEmpty()) {
+            return OssResult.fail("OSS-001", "口令不能为空");
+        }
+        return convert(call("system.link_consistency.repair", args("password", password),
+                true, false, false), LinkConsistencyRepairInfo.class);
+    }
+
     // ------------------------------------------------------------------ user
 
     public OssResult<UserCheckInfo> checkUser() {
