@@ -279,9 +279,18 @@ FileInfo toArchive = oss.upload(localFile, null, "archive").orThrow(); // 上传
 FileInfo fromUrl = oss.uploadUrl("https://example.com/a.txt", "改名.txt").orThrow();
 OssPage<FileInfo> page = oss.listFiles(1, 20, "name", "report").orThrow();
 
-// 扫描当前桶 + 当前项目目录，导入直接放进目录但 oss.db 无元数据的文件（需当前账号口令确认）
-FileScanInfo scan = oss.scanFiles("123456").orThrow();
-System.out.println(scan.scanned() + " / " + scan.imported() + " / " + scan.skipped());
+// 批量上传等操作前校验当前账号口令（不影响 token）
+PasswordVerifyInfo verified = oss.verifyPassword("123456").orThrow();
+System.out.println(verified.valid() + " " + verified.message());
+
+// 本地文件夹批量上传：由前端/调用方遍历本地目录，逐个调用上传（固定当前桶 + 当前项目）
+for (Path photo : localPhotos) {
+    try {
+        oss.upload(photo).orThrow();
+    } catch (OssException e) {
+        System.out.println(photo.getFileName() + " 失败：" + e.error().message());
+    }
+}
 FileInfo info = oss.getFile(file.fileId()).orThrow();
 
 // 下载（HTTP 流式下载；管道模式从服务端本地路径复制）
@@ -424,8 +433,8 @@ oss:
    oss-manager 是单账号模型，当前 Bucket / Project 是服务端全局状态。同一个应用进程应固定一个 `bucket` + `project`，不要靠频繁手工 `useBucket` / `useProject` 在并发请求里切换，否则会互相覆盖上下文。
 5. **URL 上传想指定扩展名**
    服务端 `POST /api/file/upload-url` 已支持可选 `extension` 字段；SDK 1.0.0 的 `uploadUrl(url, fileName)` 暂未单独暴露该字段，调用 SDK 时可直接把后缀写进 `fileName`（如 `"我的世界壁纸.webp"`），或改用 HTTP 接口传 `{"url": "...", "file_name": "我的世界壁纸", "extension": "webp"}`。
-6. **扫描项目目录导入文件**
-   接口 `POST /api/file/scan` 只扫描**当前配置的 Bucket + 当前 Project**目录下的直接文件，执行前必须传当前账号口令 `password`；口令错误返回 `OSS-020`，为空返回 `OSS-001`。SDK 调用 `oss.scanFiles(password)`；同名记录、同 MD5、子目录、非法文件名会跳过并出现在 `skippedItems`，重复调用幂等。
+6. **本地文件夹批量上传**
+   服务端没有“扫描客户端文件夹”的接口。前端选择本地文件夹后，先保持用户当前 Bucket / Project 并让其手动输入口令，调用 `POST /api/user/verify-password`（SDK：`oss.verifyPassword(password)`）校验；通过后对文件夹里的每个文件调用普通上传（SDK：`oss.upload(path)`，目标固定当前桶 + 当前项目，不保留子目录结构），逐项汇总 `OSS-105` / `OSS-304` 等失败原因。
 7. **普通上传超过大小限制**
    默认单文件上限 50 MiB（服务端 `data/oss.db` 的 `config.max_upload_size` 可调）。更大文件用 `oss.uploadBig(path)` 分片上传。
 8. **修改密码 / 重置用户会清数据**

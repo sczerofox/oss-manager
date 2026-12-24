@@ -5,8 +5,6 @@ import org.lazy.oss.common.log.Log;
 import org.lazy.oss.config.BaseUrlProvider;
 import org.lazy.oss.data.vo.FileBatchDeleteVO;
 import org.lazy.oss.data.vo.FileDeleteVO;
-import org.lazy.oss.data.vo.FileScanSkippedVO;
-import org.lazy.oss.data.vo.FileScanVO;
 import org.lazy.oss.data.vo.FileVO;
 import org.lazy.oss.data.vo.PageVO;
 import org.lazy.oss.entity.ConfigEntity;
@@ -36,7 +34,6 @@ import java.io.InputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -47,7 +44,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * 文件业务：上传入库、列表、查询、下载定位、软删除（移入 trash/.files/ 并写 trash.json）。
@@ -115,88 +111,6 @@ public class FileServiceImpl implements FileService {
         } catch (RuntimeException e) {
             storage.deleteQuietly(stored.path());
             throw e;
-        }
-    }
-
-    @Override
-    public FileScanVO scanCurrentProject() {
-        ConfigEntity config = configService.get();
-        String targetBucket = resolveBucket(null, config);
-        String targetProject = resolveProject(targetBucket, null, config);
-        Path projectDir = paths.projectDir(targetBucket, targetProject);
-
-        List<Path> entries;
-        try (Stream<Path> stream = Files.list(projectDir)) {
-            entries = stream.sorted(Comparator.comparing(
-                    path -> NameUtils.foldAsciiLower(path.getFileName().toString()))).toList();
-        } catch (IOException e) {
-            throw new BizException(ErrorCode.IO_ERROR,
-                    "读取项目目录失败：" + projectDir + "，" + e.getMessage());
-        }
-
-        synchronized (lock) {
-            FileIndex index = fileIndexRepository.load();
-            List<FileRecord> records = new ArrayList<>(index.files());
-            Set<String> knownNames = new HashSet<>();
-            Set<String> knownMd5 = new HashSet<>();
-            // 普通文件与大文件共用同一个项目作用域判重（与上传规则保持一致）
-            for (FileRecord existing : fileCatalog.activeIn(targetBucket, targetProject)) {
-                knownNames.add(NameUtils.foldAsciiLower(existing.fileName()));
-                if (existing.md5() != null && !existing.md5().isBlank()) {
-                    knownMd5.add(existing.md5().toLowerCase(Locale.ROOT));
-                }
-            }
-
-            String lastId = index.lastId();
-            int imported = 0;
-            List<FileScanSkippedVO> skipped = new ArrayList<>();
-            for (Path entry : entries) {
-                String fileName = entry.getFileName().toString();
-                if (!Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
-                    skipped.add(new FileScanSkippedVO(fileName,
-                            "不是普通文件（子目录、符号链接等不导入）"));
-                    continue;
-                }
-                try {
-                    NameUtils.validateFileName(fileName);
-                } catch (BizException e) {
-                    skipped.add(new FileScanSkippedVO(fileName, e.getMessage()));
-                    continue;
-                }
-                String foldedName = NameUtils.foldAsciiLower(fileName);
-                if (knownNames.contains(foldedName)) {
-                    skipped.add(new FileScanSkippedVO(fileName, "已有同名文件记录，跳过"));
-                    continue;
-                }
-                long size;
-                String md5;
-                try {
-                    md5 = md5Hex(entry);
-                    size = Files.size(entry);
-                } catch (IOException e) {
-                    skipped.add(new FileScanSkippedVO(fileName, "读取文件失败：" + e.getMessage()));
-                    continue;
-                }
-                String foldedMd5 = md5.toLowerCase(Locale.ROOT);
-                if (knownMd5.contains(foldedMd5)) {
-                    skipped.add(new FileScanSkippedVO(fileName,
-                            "与已存在文件内容相同（MD5 重复），跳过"));
-                    continue;
-                }
-                String fileId = IdUtils.nextFileId(new FileIndex(1, lastId, records));
-                records.add(new FileRecord(fileId, config.currentUser(), targetBucket, targetProject,
-                        fileName, FileTypeUtils.extensionOf(fileName),
-                        FileTypeUtils.fileTypeOf(fileName), size, md5, false, "", ""));
-                knownNames.add(foldedName);
-                knownMd5.add(foldedMd5);
-                lastId = fileId;
-                imported++;
-            }
-            if (imported > 0) {
-                fileIndexRepository.save(new FileIndex(1, lastId, records));
-            }
-            return new FileScanVO(targetBucket, targetProject, entries.size(), imported,
-                    skipped.size(), List.copyOf(skipped));
         }
     }
 

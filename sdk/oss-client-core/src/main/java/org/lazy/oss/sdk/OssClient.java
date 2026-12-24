@@ -125,6 +125,18 @@ public final class OssClient implements AutoCloseable {
         return result;
     }
 
+    /**
+     * 校验当前账号口令（用于批量上传等操作前的手动口令确认）；需要已登录/自动登录。
+     * 口令为空返回 OSS-001，口令错误返回 OSS-020。
+     */
+    public OssResult<PasswordVerifyInfo> verifyPassword(String password) {
+        if (password == null || password.isEmpty()) {
+            return OssResult.fail("OSS-001", "口令不能为空");
+        }
+        return convert(call("user.verify_password", args("password", password), true, false, false),
+                PasswordVerifyInfo.class);
+    }
+
     public OssResult<UserInfo> currentUser() {
         return request("user.profile", args(), UserInfo.class);
     }
@@ -313,20 +325,6 @@ public final class OssClient implements AutoCloseable {
 
     public OssResult<FileInfo> uploadUrl(String url) {
         return uploadUrl(url, null);
-    }
-
-    /**
-     * 扫描当前桶 + 当前项目目录，把目录中磁盘存在但没有元数据的直接普通文件登记进 files 表。
-     * 执行前必须提供当前账号口令做二次确认；口令为空返回 OSS-001，口令错误返回 OSS-020。
-     *
-     * @param password 当前账号口令
-     */
-    public OssResult<FileScanInfo> scanFiles(String password) {
-        if (password == null || password.isEmpty()) {
-            return OssResult.fail("OSS-001", "口令不能为空");
-        }
-        return convert(call("file.scan", args("password", password), true, true, true),
-                FileScanInfo.class);
     }
 
     public OssResult<OssPage<FileInfo>> listFiles() {

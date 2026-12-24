@@ -1,9 +1,13 @@
 package org.lazy.oss.controller;
 
 import org.lazy.oss.common.ApiResponse;
+import org.lazy.oss.common.error.ErrorCode;
+import org.lazy.oss.exception.BizException;
 import org.lazy.oss.data.dto.ChangePasswordRequest;
 import org.lazy.oss.data.dto.CreateUserRequest;
 import org.lazy.oss.data.dto.LoginRequest;
+import org.lazy.oss.data.dto.VerifyPasswordRequest;
+import org.lazy.oss.data.vo.PasswordVerifyVO;
 import org.lazy.oss.service.UserService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -42,6 +46,16 @@ public class UserController {
     public ApiResponse changePassword(@RequestBody ChangePasswordRequest request) {
         return ApiResponse.ok(userService.changePassword(
                 request.username(), request.oldPassword(), request.newPassword()));
+    }
+
+    /** 校验当前账号口令；用于批量上传/危险操作前的手动口令确认（需要 X-OSS-Token）。 */
+    @PostMapping("/verify-password")
+    public ApiResponse verifyPassword(@RequestBody(required = false) VerifyPasswordRequest request) {
+        if (request == null) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT, "请求体不能为空");
+        }
+        userService.verifyPassword(request.password());
+        return ApiResponse.ok(new PasswordVerifyVO(true, "口令验证通过"));
     }
 
     @PostMapping("/token/renew")

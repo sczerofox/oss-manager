@@ -114,6 +114,7 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 | GET | `/api/user` | 需要 | 当前账号资料 |
 | POST/PUT | `/api/user/password`（别名 `/api/user/update`） | 需要 | 修改口令（第二次会清空全部业务数据） |
 | POST | `/api/user/token/renew` | 需要 | 用账号口令轮换 token |
+| POST | `/api/user/verify-password` | 需要 | 校验当前账号口令（批量/危险操作前确认） |
 | POST | `/api/temp/upload` | 需要 | 上传用户头像（仅图片，multipart，字段 `file`） |
 | GET | `/api/temp/preview/{file_name}` | 公开 | 公开预览头像图片（无需 token） |
 | GET | `/api/config` | 需要 | 读取 data/oss.db 的 config 表 与当前上下文 |
@@ -135,7 +136,6 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 | DELETE | `/api/project/delete/{name}` | 需要 | 删除 Project 到回收站 |
 | POST | `/api/file/upload` | 需要 | 普通文件上传（multipart） |
 | POST | `/api/file/upload-url` | 需要 | URL 拉取上传 |
-| POST | `/api/file/scan` | 需要 | 扫描当前项目目录并导入孤立文件（需当前账号口令确认） |
 | GET | `/api/file/list` | 需要 | 普通文件分页列表 |
 | GET | `/api/file/info/{identifier}` | 需要 | 文件信息 |
 | GET | `/api/file/preview/{identifier}` | 需要 | 内联预览（支持 Range） |
@@ -290,6 +290,27 @@ Content-Type: application/json
 - **必须携带当前有效 token**；令牌过期后不能续期，只能重新登录。
 - 成功后总是生成新 token，**旧 token 立即失效**，前端需立即替换本地保存的 token。
 - 响应结构与登录相同（`LoginVO`）。
+
+### 2.6 校验当前账号口令（执行前确认）
+
+供**本地文件夹批量上传**等操作在执行前做手动口令确认（不改变 token、不产生新 token）。
+
+```http
+POST /api/user/verify-password
+X-OSS-Token: <token>
+Content-Type: application/json
+
+{"password": "<当前账号口令>"}
+```
+
+- **需要有效 token**；口令为空/未传/请求体为空 → `400 OSS-001`；口令不正确 → `401 OSS-020`（“口令不正确”）；token 无效/过期 → `401 OSS-018` / `OSS-019`。
+- 成功响应：
+
+```json
+{"ok": true, "data": {"valid": true, "message": "口令验证通过"}}
+```
+
+- 只校验当前账号口令，不会轮换/失效现有 token；适合前端在批量上传前弹窗展示“当前 Bucket / Project + 输入口令”，验证通过后再开始批量调用 `POST /api/file/upload`。
 
 ## 3. 配置与上下文
 
@@ -648,66 +669,40 @@ const res = await api.post('/api/file/upload?' + query.toString(), form);
 
 > 注意：上传不会覆盖同名文件，冲突时由用户改名后重试。`name`、`project` 都应作为 URL 查询参数传（如 `?project=images&name=foo.txt`），不是 multipart 字段。
 
-### 5.2.1 扫描项目目录并导入文件
+### 5.2.1 本地文件夹批量上传（前端选择本地目录）
 
-用于把**直接拷贝到当前项目目录**（`repository/<当前桶>/<当前项目>/`）但 `oss.db` 里没有记录的文件补建元数据，导入到**当前 Bucket + 当前 Project**。
+服务端**不会**去扫描客户端电脑上的目录；本地文件夹由浏览器/客户端选择后，逐个文件调用普通上传接口。当前前端（文件管理页「上传文件夹」）的流程是：
 
-```http
-POST /api/file/scan
-X-OSS-Token: <token>
-Content-Type: application/json
+1. 浏览器 `<input type="file" webkitdirectory multiple>` 选择本地文件夹，得到文件列表（递归包含子文件夹里的文件；上传时**不保留子目录结构**，每个文件按原文件名上传）。
+2. 弹窗展示当前目标 **Bucket / Project**（`GET /api/config` 的 `current_bucket` / `current_project`，或页面当前上下文），要求用户**手动输入当前账号口令**。
+3. 先调用 `POST /api/user/verify-password` 校验口令；口令错误/为空直接提示，不会上传任何文件。
+4. 校验通过后，对每个文件依次/并发调用 `POST /api/file/upload`（不带 `project`，目标固定为当前桶 + 当前项目；`name` 不传则用文件原名），并汇总每个文件的成功/失败原因（如 `OSS-105` 同名冲突、`OSS-304` 内容重复、`OSS-303` 超限）。
+5. 全部结束后刷新文件列表；重复文件或同名文件会留在失败列表中提示，不会覆盖已有文件。
 
-{"password": "<当前账号口令>"}
-```
-
-- **需要 token，并且必须提供当前账号口令 `password` 做执行前确认**（前端应先展示当前 Bucket / Project 并让用户手动输入口令）：
-  - 口令为空/未传 → `400 OSS-001`；
-  - 口令错误 → `401 OSS-020`（“口令不正确”）；
-  - 未带/无效 token → `401 OSS-018` / `OSS-019`；
-  - 口令校验失败时不会扫描、不会改任何数据。
-- **目标固定为当前配置的 Bucket + 当前 Project**，请求体不接收 `bucket` / `project`；需要导入其他项目请先 `POST /api/project/use/{name}` 或 `PUT /api/config/current` 切换。
-- 扫描范围：当前项目目录下的**直接子项**（不递归子目录）：
-  - 普通文件（不跟随符号链接）：校验文件名后计算大小与 MD5，写入 `files` 表；
-  - 子目录、符号链接等非普通文件：跳过并记入 `skipped_items`；
-  - 非法文件名（含路径分隔符、非法字符、Windows 保留名、`oss-file-YYYYMMDD-N` 同形等）：跳过并给出原因；
-  - 已有同名文件记录（普通文件或大文件，大小写不敏感）：跳过，原因“已有同名文件记录，跳过”；
-  - 与已有活动文件内容相同（MD5 相同，或本批已导入文件内容相同）：跳过，原因“与已存在文件内容相同（MD5 重复），跳过”；
-  - 读取文件失败：跳过并给出 IO 原因。
-- 只补元数据，**不移动、不复制、不改名磁盘文件**；生成的 `file_id` 为 `oss-file-YYYYMMDD-N`，并同步推进 `id_counters` 的 `file` 最新值（当天序号接着现有最大值递增）。
-- `files` 表的 `size`、`md5`、`extension`、`file_type` 按实际文件计算，`user` 为当前账号；导入后的文件可正常出现在列表、详情、预览、下载、分享、删除/回收站中。
-- 批量导入在一次保存中提交；单文件读取/校验失败只跳过该文件，不影响其他文件。重复调用幂等：已导入的文件会因同名记录被跳过。
-- 不校验 `max_upload_size`（文件已在项目目录中，只登记元数据；超大文件会读取一遍计算 MD5，耗时取决于文件大小与数量）。
-- 成功响应 `FileScanVO`，满足 `scanned = imported + skipped`：
-
-```json
-{
-  "ok": true,
-  "data": {
-    "bucket": "pet",
-    "project": "images",
-    "scanned": 5,
-    "imported": 2,
-    "skipped": 3,
-    "skipped_items": [
-      {"file_name": "indexed.txt", "reason": "已有同名文件记录，跳过"},
-      {"file_name": "dup-of-indexed.txt", "reason": "与已存在文件内容相同（MD5 重复），跳过"},
-      {"file_name": "subdir", "reason": "不是普通文件（子目录、符号链接等不导入）"}
-    ]
-  }
-}
-```
-
-- 扫描前后仍应保持数据一致；导入完成后可用 `GET /api/system/consistency` 检查（此前报告的 `file_metadata_missing` 应消失）。如需前端/脚本展示，先读取 `GET /api/config` 的 `current_bucket` / `current_project` 提示用户确认，再输入口令调用。
+单个文件请求等价于普通上传（见 5.2）；批量只是客户端循环调用，没有额外的服务端“扫描目录”接口。若用脚本/SDK 模拟，需要自己遍历本地目录并对每个文件调用上传接口（SDK：`oss.upload(Path)` / `oss.upload(path, name)`）。
 
 ```js
-// 例：确认弹窗中展示当前桶/项目，并要求输入口令
-const cfg = (await request('/api/config')).data;
-const password = await promptPassword(`将扫描 ${cfg.current_bucket} / ${cfg.current_project} 目录，请输入账号口令确认`);
-const result = await request('/api/file/scan', {
-  method: 'POST',
-  body: { password },
-});
-console.log(result.scanned, result.imported, result.skipped, result.skipped_items);
+// 前端口令确认 + 批量上传核心逻辑（示意）
+const { current_bucket, current_project } = (await request('/api/config')).data;
+const password = await promptPassword(`将上传到 ${current_bucket} / ${current_project}，请输入账号口令确认`);
+await request('/api/user/verify-password', { method: 'POST', body: { password } }); // 失败则中止
+
+const files = Array.from(folderInput.files); // webkitdirectory 选出的文件
+const results = [];
+for (const file of files) {
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    await request('/api/file/upload', { method: 'POST', body: form }); // 当前桶 + 当前项目
+    results.push({ file: file.webkitRelativePath || file.name, ok: true });
+  } catch (e) {
+    results.push({
+      file: file.webkitRelativePath || file.name,
+      ok: false,
+      reason: e?.error?.message || e?.response?.data?.error?.message || '上传失败'
+    });
+  }
+}
 ```
 
 ### 5.3 URL 上传

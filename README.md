@@ -136,7 +136,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 ## 文件上传规则（基础版）
 
 - 上传：`POST /api/file/upload`，`multipart/form-data`，文件字段名 `file`；可选查询参数 `project`、`name`；目标桶固定为当前配置的 Bucket（不支持指定 `bucket`，传了会被忽略）；
-- 扫描导入：`POST /api/file/scan`，JSON `{"password":"当前账号口令"}`；扫描当前桶+当前项目目录下的直接文件，把磁盘已有但 `oss.db` 无记录的文件补登进 `files` 表（同名/同 MD5/子目录/非法名跳过并在 `skipped_items` 返回原因）；口令错误 `OSS-020`，为空 `OSS-001`；
+- 本地文件夹批量上传：由前端选择本地文件夹后逐个调用普通上传接口（固定当前桶+当前项目；不保留子目录结构）；执行前用 `POST /api/user/verify-password`（JSON `{"password":"当前账号口令"}`，需要 token）校验口令，口令错误 `401 OSS-020`、为空 `400 OSS-001`；服务端不提供扫描客户端本地目录的接口；
 - URL 上传：`POST /api/file/upload-url`，JSON 请求体：
   ```json
   {"url":"https://example.com/a.txt","file_name":"可选"}
@@ -336,8 +336,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | POST / PUT | `/api/user/password` | 需要令牌；验证旧口令后修改一次；再次修改会删除账号和全部业务数据 |
 | POST | `/api/user/login` | 公开；登录 `{"username":"lazy","password":"123456"}`，返回令牌 |
 | POST | `/api/user/token/renew` | 需要令牌；口令续期并轮换令牌；过期请重新登录 |
+| POST | `/api/user/verify-password` | 需要令牌；校验当前账号口令，用于本地文件夹批量上传等操作前确认 |
 | POST | `/api/file/upload` | 基础上传（multipart，字段 `file`，可选查询参数 `project` / `name`；桶固定为当前配置的桶，传 `bucket` 会被忽略） |
-| POST | `/api/file/scan` | 扫描当前项目目录导入无元数据的文件（需当前账号口令确认；目标固定当前桶+当前项目） |
 | POST | `/api/file/upload-url` | URL 上传（JSON：`url`、可选 `file_name`；目标固定为当前 Bucket + Project） |
 | GET | `/api/file/list?page=1&size=10&sort=name&search=xxx` | 当前 Bucket + 当前 Project 的文件分页列表；支持搜索、排序 |
 | GET | `/api/file/info/{file_id或文件名}` | 文件信息 |

@@ -63,6 +63,8 @@ public final class HttpTransport implements Transport {
                                 "old_password", args.get("old_password"),
                                 "new_password", args.get("new_password")),
                         token, config.requestTimeout());
+                case "user.verify_password" -> json("POST", "/api/user/verify-password", null,
+                        body("password", args.get("password")), token, config.requestTimeout());
                 case "user.token.renew" -> json("POST", "/api/user/token/renew", null,
                         body("username", args.get("username"), "password", args.get("password")),
                         token, config.requestTimeout());
@@ -111,8 +113,6 @@ public final class HttpTransport implements Transport {
                         null, null, token, config.requestTimeout());
                 case "file.delete_batch" -> json("POST", "/api/file/delete-batch", null,
                         body("identifiers", args.get("identifiers")), token, config.requestTimeout());
-                case "file.scan" -> json("POST", "/api/file/scan", null,
-                        body("password", args.get("password")), token, config.requestTimeout());
                 case "file.upload", "file.upload_big", "file.download", "file.preview" -> unsupported(op);
 
                 case "trash.list" -> json("GET", "/api/trash/list",

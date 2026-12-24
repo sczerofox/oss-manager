@@ -91,7 +91,6 @@ oss-manager-cli.exe                          # 进入交互式命令行
 | 删除非空 Bucket / Project | 同上 | 必须 `force=true` |
 | 删除文件 | `file.delete` | **没有 force 参数**，服务端不强制；CLI 自行确认 |
 | 批量删除文件 | `file.delete_batch` | 同上 |
-| 扫描当前项目目录导入文件 | `file.scan` | 需当前账号口令 `password` 确认 |
 | 恢复文件 | `trash.restore` | 不要求 force；同名目标存在会返回 `OSS-401` |
 | 恢复 Bucket / Project | `trash.restore` | 必须 `force=true`；目标存在时合并并覆盖同名文件 |
 | 永久删除回收站条目 | `trash.delete` | 必须 `force=true` |
@@ -116,10 +115,10 @@ oss-manager-cli.exe                          # 进入交互式命令行
 
 | 命令组 | 子命令 | 对应 IPC op |
 |---|---|---|
-| `user` | `check`、`create`、`get`、`update password`、`login`、`token renew`、`reset` | `user.check`、`user.create`、`user.profile`、`user.update`/`user.password`、`user.login`、`user.token.renew`、`user.reset`/`user.delete` |
+| `user` | `check`、`create`、`get`、`update password`、`login`、`token renew`、`reset` | `user.check`、`user.create`、`user.profile`、`user.update`/`user.password`、`user.login`、`user.token.renew`、`user.verify_password`、`user.reset`/`user.delete` |
 | `bucket` | `list`、`create`、`get`、`use`、`delete` | `bucket.list`、`bucket.create`、`bucket.get`、`bucket.use`、`bucket.delete` |
 | `project` | `list`、`create`、`get`、`use`、`delete` | `project.list`、`project.create`、`project.get`、`project.use`、`project.delete` |
-| `file` | `upload`、`upload-url`、`upload-big`、`list`、`get`、`download`、`delete`、`delete-batch` | `file.upload`、`file.upload_url`、`file.upload_big`、`file.list`/`file.list_big`、`file.get`、`file.download`、`file.delete`、`file.delete_batch`、`file.scan` |
+| `file` | `upload`、`upload-url`、`upload-big`、`list`、`get`、`download`、`delete`、`delete-batch` | `file.upload`、`file.upload_url`、`file.upload_big`、`file.list`/`file.list_big`、`file.get`、`file.download`、`file.delete`、`file.delete_batch` |
 | `upload` | `start`、`status`、`resume`、`cancel`、`list`、`wait` | `bigfile.init`、`bigfile.status`、`bigfile.upload_chunk`、`bigfile.complete`、`bigfile.abort`、`bigfile.sessions` |
 | `trash` | `list`、`get`、`restore`、`delete`、`empty` | `trash.list`、`trash.get`、`trash.restore`、`trash.delete`、`trash.empty` |
 | `share` | `create`、`list`、`get`、`delete`、`download` | `share.create`、`share.list`、`share.get`、`share.delete`、`share.download` |
@@ -161,7 +160,7 @@ oss-manager-cli.exe                          # 进入交互式命令行
 - `user.update` 返回 `{username,password_changed,data_deleted,message}`：第一次 `password_changed=true`，第二次 `data_deleted=true`；
 - `user.reset`（别名 `user.delete`）不需要 token，返回 `{username,deleted,message}`；成功消息为 `删除用户成功，使用user create <username> 或者http创建用户`。
 
-这些 token 同时用于 IPC 受保护操作和 HTTP 的 `X-OSS-Token`。`user.check`、`user.create`、`user.reset`、`user.delete`、`user.login` 是公开 op；`user.profile`、`user.update`/`user.password`、`user.token.renew` 需要有效顶层 token。`user get` 不会返回 token。
+这些 token 同时用于 IPC 受保护操作和 HTTP 的 `X-OSS-Token`。`user.check`、`user.create`、`user.reset`、`user.delete`、`user.login` 是公开 op；`user.profile`、`user.update`/`user.password`、`user.token.renew`、`user.verify_password` 需要有效顶层 token。`user get` 不会返回 token。
 
 ### 4.2 bucket / project
 
@@ -470,6 +469,7 @@ system consistency
 | `user.profile` | 无 | 当前用户信息（不含口令摘要和 token） |
 | `user.update` / `user.password` | `username`、`old_password`、`new_password` | `{username,password_changed,data_deleted,message}`；第二次改密删除全部数据 |
 | `user.token.renew` | `username`、`password` | 新 `LoginVO`；旧 token 立即失效 |
+| `user.verify_password` | `password` | `{valid, message}`；校验当前账号口令（批量上传等操作前确认），不改 token；口令为空 `OSS-001`，错误 `OSS-020` |
 | `user.reset` / `user.delete` | 无 | `{username,deleted,message}`；公开；删除账号与全部业务数据并重建空骨架 |
 
 注：`hello`、`system.ping`、`user.check`、`user.create`、`user.login`、`user.reset`、`user.delete` 不需要 token；`system.status`、`system.consistency`、`user.profile`、`user.update`、`user.password`、`user.token.renew` 需要 token。
@@ -502,7 +502,6 @@ system consistency
 | `file.download` | 同上 | `{file_id,file_name,bucket,project,size,md5,mime_type,path}` |
 | `file.delete` | 同上 | 软删除结果，含 `trash_id` |
 | `file.delete_batch` | `identifiers`（字符串数组，最多 100 项） | 批量删除结果，逐项包含成功/失败 |
-| `file.scan` | `password`（当前账号口令，必填） | 扫描当前桶+当前项目目录并导入孤立文件的 `FileScanVO`（`bucket/project/scanned/imported/skipped/skipped_items`）；口令为空 `OSS-001`，口令错误 `OSS-020` |
 
 说明：
 

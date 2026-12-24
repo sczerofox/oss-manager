@@ -284,7 +284,7 @@ System.out.println(changed.dataDeleted());
 | `upload(fileName, byte[])` / `upload(fileName, byte[], name)` | 上传内存字节到当前桶 + 当前项目 |
 | `upload(fileName, byte[], name, project)` / `uploadToProject(fileName, byte[], project)` | 上传内存字节到当前桶的指定项目（桶不能指定） |
 | `uploadUrl(url)` / `uploadUrl(url, fileName)` | 服务端按 URL 拉取并保存文件 |
-| `scanFiles(password)` | 扫描当前桶+当前项目的磁盘目录，导入无元数据的直接文件；`password` 为当前账号口令（返回值 `FileScanInfo`） |
+| `verifyPassword(password)` | 校验当前账号口令（批量上传/危险操作前确认；返回值 `PasswordVerifyInfo(valid, message)`）；空口令 `OSS-001`，错口令 `OSS-020` |
 | `listFiles()` / `listFiles(page, size)` / `listFiles(page, size, sort, search)` | 普通文件分页；`sort` 支持 `name/size/id` |
 | `listBigFiles()` / `listBigFiles(page, size, sort, search)` | 只列出大文件记录 |
 | `getFile(identifier)` | 文件 ID 或文件名（在当前桶/项目内查找） |
@@ -309,12 +309,20 @@ FileInfo bytesToOther2 = oss.uploadToProject("note.txt", bytes, "other").orThrow
 // 指定 project 只影响本次上传的落点与判重范围，不会改变服务端当前上下文。
 ```
 
-// 扫描当前桶+当前项目目录，导入直接拷贝进来但 files 表里没有记录的文件（需当前账号口令确认）
-FileScanInfo scan = oss.scanFiles("123456").orThrow();
-System.out.println("scanned=" + scan.scanned() + ", imported=" + scan.imported()
-        + ", skipped=" + scan.skipped());
-scan.skippedItems().forEach(item ->
-        System.out.println("跳过 " + item.fileName() + "：" + item.reason()));
+// 批量/危险操作前校验当前账号口令（例如本地文件夹批量上传前的确认；不影响当前 token）
+PasswordVerifyInfo verified = oss.verifyPassword("123456").orThrow();
+System.out.println(verified.valid() + " " + verified.message());
+
+// 本地文件夹批量上传：SDK 不提供服务端目录扫描；自行遍历本地目录并逐个 upload
+try (var paths = java.nio.file.Files.list(Path.of("D:/photos"))) {
+    for (Path photo : paths.filter(java.nio.file.Files::isRegularFile).toList()) {
+        try {
+            oss.upload(photo).orThrow(); // 当前桶 + 当前项目；同名/同内容会返回 OSS-105 / OSS-304
+        } catch (org.lazy.oss.sdk.OssException e) {
+            System.out.println(photo.getFileName() + " 上传失败：" + e.error().message());
+        }
+    }
+}
 
 // 列出并查找
 OssPage<FileInfo> page = oss.listFiles(1, 20, "name", "a").orThrow();

@@ -174,6 +174,10 @@ public class IpcServiceImpl implements IpcService {
 
             case "user.login" ->
                     userService.login(requiredText(args, "username"), requiredText(args, "password"));
+            case "user.verify_password" -> {
+                userService.verifyPassword(requiredText(args, "password"));
+                yield new org.lazy.oss.data.vo.PasswordVerifyVO(true, "口令验证通过");
+            }
             case "user.check" -> userService.check();
             case "user.profile" -> userService.profile();
             case "user.create" ->
@@ -211,10 +215,6 @@ public class IpcServiceImpl implements IpcService {
             case "file.download" -> fileDownload(args);
             case "file.delete" -> fileService.delete(identifier(args));
             case "file.delete_batch" -> fileService.deleteBatch(identifiers(args));
-            case "file.scan" -> {
-                userService.verifyPassword(requiredText(args, "password"));
-                yield fileService.scanCurrentProject();
-            }
 
             case "trash.list" -> trashService.list(page(args), size(args));
             case "trash.get" -> trashService.get(requiredText(args, "trash_id"));
