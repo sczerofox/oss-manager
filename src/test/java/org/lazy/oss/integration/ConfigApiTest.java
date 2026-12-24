@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -91,18 +92,15 @@ class ConfigApiTest {
         assertEquals("pet", data.path("current_bucket").asString());
         assertEquals("images", data.path("current_project").asString());
 
-        // 落盘 config.json 与 GET /api/config 返回一致
-        JsonNode stored = mapper.readTree(Files.readString(
-                ROOT.resolve("config/config.json"), StandardCharsets.UTF_8));
-        assertEquals(10_485_760L, stored.path("max_upload_size").asLong());
-        assertEquals(1_073_741_824L, stored.path("max_large_upload_size").asLong());
-        assertEquals(4_194_304L, stored.path("upload_chunk_size").asLong());
-        assertEquals(7200L, stored.path("upload_session_ttl_seconds").asLong());
-        assertEquals(8, stored.path("upload_max_active_per_user").asInt());
-        assertEquals("KB", stored.path("size_unit").asString());
-        assertEquals("en-US", stored.path("language").asString());
-        assertEquals(3600L, stored.path("token_ttl_seconds").asLong());
-        assertEquals(stored, config(token));
+        // 落盘 SQLite config 表，与 GET /api/config 返回一致
+        assertEquals(10_485_760L, TestDb.queryLong(ROOT, "SELECT max_upload_size FROM config WHERE id = 1"));
+        assertEquals(1_073_741_824L, TestDb.queryLong(ROOT, "SELECT max_large_upload_size FROM config WHERE id = 1"));
+        assertEquals(4_194_304L, TestDb.queryLong(ROOT, "SELECT upload_chunk_size FROM config WHERE id = 1"));
+        assertEquals(7200L, TestDb.queryLong(ROOT, "SELECT upload_session_ttl_seconds FROM config WHERE id = 1"));
+        assertEquals(8L, TestDb.queryLong(ROOT, "SELECT upload_max_active_per_user FROM config WHERE id = 1"));
+        assertEquals("KB", TestDb.queryString(ROOT, "SELECT size_unit FROM config WHERE id = 1"));
+        assertEquals("en-US", TestDb.queryString(ROOT, "SELECT language FROM config WHERE id = 1"));
+        assertEquals(3600L, TestDb.queryLong(ROOT, "SELECT token_ttl_seconds FROM config WHERE id = 1"));
 
         // 纯字节数字也可修改；只读/未知字段被忽略
         HttpResponse<String> numeric = send("PUT", "/api/config", """
@@ -136,7 +134,7 @@ class ConfigApiTest {
         assertEquals("pet", json(changed).path("data").path("current_bucket").asString());
         JsonNode user = json(send("GET", "/api/user", null, token)).path("data");
         assertEquals("docs", user.path("current_project").asString());
-        assertEquals("docs", readUserJson().path("current_project").asString());
+        assertEquals("docs", TestDb.queryString(ROOT, "SELECT current_project FROM user_account WHERE id = 1"));
 
         HttpResponse<String> cleared = send("PUT", "/api/config",
                 "{\"current_project\":\"\"}", token);
@@ -149,7 +147,7 @@ class ConfigApiTest {
         assertEquals(200, restored.statusCode(), restored.body());
         assertEquals("pet", json(restored).path("data").path("current_bucket").asString());
         assertEquals("images", json(restored).path("data").path("current_project").asString());
-        assertEquals("images", readUserJson().path("current_project").asString());
+        assertEquals("images", TestDb.queryString(ROOT, "SELECT current_project FROM user_account WHERE id = 1"));
     }
 
     @Test
@@ -209,9 +207,6 @@ class ConfigApiTest {
         assertEquals(10_485_760L, json(boundary).path("data").path("upload_chunk_size").asLong());
     }
 
-    private JsonNode readUserJson() throws IOException {
-        return mapper.readTree(Files.readString(ROOT.resolve("data/user.json"), StandardCharsets.UTF_8));
-    }
 
     private JsonNode config(String token) throws Exception {
         HttpResponse<String> response = send("GET", "/api/config", null, token);

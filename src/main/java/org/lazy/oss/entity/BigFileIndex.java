@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.List;
 
-/** data/big-file.json：已完成的大文件元数据集合 + 当天已分配的最大 big_file_id。 */
+/** data/oss.db 的 big_files 表：已完成的大文件元数据集合 + 当天已分配的最大 big_file_id。 */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record BigFileIndex(int version, String lastId, List<FileRecord> files) {
 

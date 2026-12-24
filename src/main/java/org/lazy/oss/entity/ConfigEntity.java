@@ -2,7 +2,7 @@ package org.lazy.oss.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
-/** config/config.json。字段与 FMT 开发文档第 9 节一致。 */
+/** data/oss.db 的 config 表。字段与 FMT 开发文档第 9 节一致。 */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ConfigEntity(
         int version,

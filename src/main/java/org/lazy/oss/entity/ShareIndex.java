@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.util.List;
 
-/** data/share.json：分享集合。 */
+/** data/oss.db 的 share_records 表：分享集合。 */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ShareIndex(int version, String lastId, List<ShareRecord> shares) {
 

@@ -7,7 +7,7 @@ import org.lazy.oss.data.vo.TrashRestoreVO;
 import org.lazy.oss.data.vo.TrashVO;
 
 /**
- * 回收站：桶 / 项目 / 文件，索引为 data/trash.json。
+ * 回收站：桶 / 项目 / 文件，索引为 data/oss.db 的 trash_records 表。
  *
  * <p>恢复统一按 trash_id 定位；桶/项目恢复必须 force=true，
  * 目标已存在的同名文件会被覆盖；文件恢复不覆盖、不改名。</p>

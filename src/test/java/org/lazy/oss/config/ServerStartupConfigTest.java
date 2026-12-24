@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lazy.oss.entity.ServerEntity;
 import org.lazy.oss.exception.BizException;
-import org.lazy.oss.io.JsonStorage;
+import org.lazy.oss.io.DataRootPaths;
+import org.lazy.oss.io.SqliteDatabase;
+import org.lazy.oss.io.repository.ServerConfigRepository;
 import org.springframework.mock.env.MockEnvironment;
 
 import java.io.IOException;
@@ -17,14 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 启动监听配置解析：server.json、显式端口与 OSS_PORT 的优先级。 */
+/** 启动监听配置解析：data/oss.db 的 server_config、显式端口与 OSS_PORT 的优先级。 */
 class ServerStartupConfigTest {
 
     @TempDir
     Path root;
 
     @Test
-    void missingFileUsesDefaults() {
+    void missingDatabaseUsesDefaultsWithoutCreatingFile() {
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
 
         assertTrue(plan.enabled());
@@ -34,11 +36,12 @@ class ServerStartupConfigTest {
         assertEquals(4122, plan.defaultProperties().get("server.port"));
         assertEquals("localhost", plan.defaultProperties().get("server.address"));
         assertFalse(plan.defaultProperties().containsKey("spring.main.web-application-type"));
+        assertFalse(Files.exists(root.resolve("data/oss.db")), "解析配置不应创建数据库文件");
     }
 
     @Test
-    void readsEnabledHostAndPortFromJson() throws IOException {
-        writeJson("{\"version\":1,\"enabled\":false,\"host\":\"127.0.0.1\",\"port\":18080}");
+    void readsEnabledHostAndPortFromDatabase() {
+        writeServer(false, "127.0.0.1", 18080);
 
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(env());
 
@@ -50,19 +53,25 @@ class ServerStartupConfigTest {
     }
 
     @Test
-    void missingEnabledAndHostUseDefaults() throws IOException {
-        writeJson("{\"version\":1,\"port\":4222}");
+    void missingServerRowUsesDefaults() {
+        DataRootPaths paths = new DataRootPaths(new OssProperties(root));
+        SqliteDatabase database = new SqliteDatabase(paths);
+        try {
+            database.initialize();
+        } finally {
+            database.close();
+        }
 
-        ServerEntity server = ServerStartupConfig.load(root.resolve("config/server.json"));
+        ServerEntity server = ServerStartupConfig.load(root);
 
         assertTrue(server.enabled());
         assertEquals("localhost", server.host());
-        assertEquals(4222, server.port());
+        assertEquals(4122, server.port());
     }
 
     @Test
-    void explicitServerPortWinsOverServerJsonAndOssPort() throws IOException {
-        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"127.0.0.1\",\"port\":18080}");
+    void explicitServerPortWinsOverDatabaseAndOssPort() {
+        writeServer(true, "127.0.0.1", 18080);
         MockEnvironment environment = env()
                 .withProperty("server.port", "0")
                 .withProperty("OSS_PORT", "19090");
@@ -75,8 +84,8 @@ class ServerStartupConfigTest {
     }
 
     @Test
-    void ossPortOverridesServerJson() throws IOException {
-        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"localhost\",\"port\":4122}");
+    void ossPortOverridesDatabasePort() {
+        writeServer(true, "localhost", 4122);
         MockEnvironment environment = env().withProperty("OSS_PORT", "19090");
 
         ServerStartupConfig.Plan plan = ServerStartupConfig.resolve(environment);
@@ -94,11 +103,19 @@ class ServerStartupConfigTest {
     }
 
     @Test
-    void invalidHostInFileIsRejected() throws IOException {
-        writeJson("{\"version\":1,\"enabled\":true,\"host\":\"http://bad\",\"port\":4122}");
+    void invalidHostInDatabaseIsRejected() {
+        writeServer(true, "http://bad", 4122);
 
-        assertThrows(BizException.class,
-                () -> ServerStartupConfig.resolve(env()));
+        assertThrows(BizException.class, () -> ServerStartupConfig.resolve(env()));
+    }
+
+    @Test
+    void corruptedDatabaseIsRejected() throws IOException {
+        Files.createDirectories(root.resolve("data"));
+        Files.writeString(root.resolve("data/oss.db"), "this is not a sqlite database",
+                StandardCharsets.UTF_8);
+
+        assertThrows(BizException.class, () -> ServerStartupConfig.resolve(env()));
     }
 
     @Test
@@ -115,9 +132,14 @@ class ServerStartupConfigTest {
         return new MockEnvironment().withProperty("oss.root", root.toString());
     }
 
-    private void writeJson(String json) throws IOException {
-        Path config = root.resolve("config");
-        Files.createDirectories(config);
-        Files.writeString(config.resolve("server.json"), json, StandardCharsets.UTF_8);
+    private void writeServer(boolean enabled, String host, int port) {
+        DataRootPaths paths = new DataRootPaths(new OssProperties(root));
+        SqliteDatabase database = new SqliteDatabase(paths);
+        try {
+            database.initialize();
+            new ServerConfigRepository(database).save(new ServerEntity(1, enabled, host, port));
+        } finally {
+            database.close();
+        }
     }
 }

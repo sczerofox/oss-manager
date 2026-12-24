@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -116,10 +117,8 @@ class MaxUploadSizeApiTest {
         return json(response).path("data").path("max_upload_size").asLong();
     }
 
-    private long storedMax() throws Exception {
-        JsonNode stored = mapper.readTree(Files.readString(
-                ROOT.resolve("config/config.json"), StandardCharsets.UTF_8));
-        return stored.path("max_upload_size").asLong();
+    private long storedMax() {
+        return TestDb.queryLong(ROOT, "SELECT max_upload_size FROM config WHERE id = 1");
     }
 
     private HttpResponse<String> upload(String fileName, byte[] bytes, String token) throws Exception {

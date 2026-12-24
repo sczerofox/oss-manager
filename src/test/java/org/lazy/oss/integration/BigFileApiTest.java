@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -27,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 大文件分片上传：init → chunk → status → complete；以及缺片、错片、MD5 不符、取消。 */
@@ -62,15 +64,15 @@ class BigFileApiTest {
         assertEquals(3, init.path("missing").size());
         Path sessionDir = ROOT.resolve("temp/big-file/" + uploadId);
         assertTrue(Files.isDirectory(sessionDir.resolve("chunks")));
-        assertTrue(Files.isRegularFile(sessionDir.resolve("session.json")));
-        JsonNode session = mapper.readTree(Files.readString(sessionDir.resolve("session.json"),
-                StandardCharsets.UTF_8));
-        assertEquals(uploadId, session.path("upload_id").asString());
-        assertEquals("pet", session.path("bucket").asString());
-        assertEquals("images", session.path("project").asString());
-        JsonNode index = bigFileIndex();
-        assertEquals("", index.path("last_id").asString());
-        assertEquals(0, index.path("files").size());
+        assertFalse(Files.exists(sessionDir.resolve("session.json")), "v2 会话存 SQLite，不再写 session.json");
+        assertEquals(1L, TestDb.queryLong(ROOT,
+                "SELECT COUNT(*) FROM big_file_sessions WHERE upload_id = ?", uploadId));
+        assertEquals("pet", TestDb.queryString(ROOT,
+                "SELECT bucket FROM big_file_sessions WHERE upload_id = ?", uploadId));
+        assertEquals("images", TestDb.queryString(ROOT,
+                "SELECT project FROM big_file_sessions WHERE upload_id = ?", uploadId));
+        assertEquals(0L, TestDb.queryLong(ROOT, "SELECT COUNT(*) FROM big_files"));
+        assertNull(TestDb.queryString(ROOT, "SELECT last_id FROM id_counters WHERE kind = 'big_file'"));
 
         for (int i = 0; i < 3; i++) {
             byte[] chunk = slice(CONTENT, i, CHUNK);
@@ -96,11 +98,11 @@ class BigFileApiTest {
                 file.path("file_id").asString());
         assertFalse(Files.exists(ROOT.resolve("temp/big-file/" + uploadId)));
         assertFalse(Files.exists(ROOT.resolve("temp/big-file")));
-        JsonNode completedIndex = bigFileIndex();
-        assertEquals(file.path("file_id").asString(), completedIndex.path("last_id").asString());
-        assertEquals(1, completedIndex.path("files").size());
         assertEquals(file.path("file_id").asString(),
-                completedIndex.path("files").get(0).path("file_id").asString());
+                TestDb.queryString(ROOT, "SELECT last_id FROM id_counters WHERE kind = 'big_file'"));
+        assertEquals(1L, TestDb.queryLong(ROOT, "SELECT COUNT(*) FROM big_files"));
+        assertEquals(file.path("file_id").asString(),
+                TestDb.queryString(ROOT, "SELECT file_id FROM big_files"));
 
         assertEquals(0, json(get("/api/file/list")).path("data").path("total").asInt());
         assertEquals(1, json(get("/api/big-file/list")).path("data").path("total").asInt());
@@ -267,11 +269,6 @@ class BigFileApiTest {
         HttpResponse<String> response = postJson("/api/big-file/init", initBody(fileName, content, md5));
         assertEquals(200, response.statusCode(), response.body());
         return json(response).path("data").path("upload_id").asString();
-    }
-
-    private JsonNode bigFileIndex() throws IOException {
-        return mapper.readTree(Files.readString(ROOT.resolve("data/big-file.json"),
-                StandardCharsets.UTF_8));
     }
 
     private String initBody(String fileName, byte[] content, String md5) throws Exception {

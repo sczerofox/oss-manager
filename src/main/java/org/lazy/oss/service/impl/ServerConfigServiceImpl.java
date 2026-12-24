@@ -9,16 +9,29 @@ import org.lazy.oss.service.ServerConfigService;
 import org.lazy.oss.util.HostUtils;
 import org.springframework.stereotype.Service;
 
-/** config/server.json 读写；监听器实际使用的值在启动时读取，因此修改只标记待重启。 */
+/** data/oss.db 的 server_config 表 读写；监听器实际使用的值在启动时读取，因此修改只标记待重启。 */
 @Service
 public class ServerConfigServiceImpl implements ServerConfigService {
 
     private final ServerConfigRepository repository;
-    private final ServerEntity running;
+    private volatile ServerEntity running;
 
     public ServerConfigServiceImpl(ServerConfigRepository repository) {
         this.repository = repository;
-        this.running = repository.load();
+    }
+
+    /** 启动后首次访问时读取运行中配置（避免数据根初始化前就打开数据库）。 */
+    private ServerEntity running() {
+        ServerEntity current = running;
+        if (current == null) {
+            synchronized (this) {
+                if (running == null) {
+                    running = repository.load();
+                }
+                current = running;
+            }
+        }
+        return current;
     }
 
     @Override
@@ -53,6 +66,6 @@ public class ServerConfigServiceImpl implements ServerConfigService {
 
     private ServerConfigVO view(ServerEntity current) {
         return new ServerConfigVO(current.enabled(), current.host(), current.port(),
-                !current.equals(running));
+                !current.equals(running()));
     }
 }

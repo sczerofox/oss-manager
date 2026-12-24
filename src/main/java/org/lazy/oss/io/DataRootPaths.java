@@ -11,8 +11,7 @@ import java.util.List;
  *
  * <pre>
  * &lt;root&gt;/
- * ├── config/  config.json, server.json
- * ├── data/    user.json, file.json, share.json, trash.json, big-file.json
+ * ├── data/    oss.db（SQLite：配置与全部业务索引）
  * ├── log/
  * ├── repository/&lt;bucket&gt;/&lt;project&gt;/
  * ├── temp/
@@ -23,7 +22,9 @@ import java.util.List;
 public class DataRootPaths {
 
     public static final List<String> DIRECTORIES =
-            List.of("config", "data", "log", "repository", "temp", "trash");
+            List.of("data", "log", "repository", "temp", "trash");
+
+    public static final String DATABASE_NAME = "oss.db";
 
     private final Path root;
 
@@ -35,12 +36,13 @@ public class DataRootPaths {
         return root;
     }
 
-    public Path configDir() {
-        return root.resolve("config");
-    }
-
     public Path dataDir() {
         return root.resolve("data");
+    }
+
+    /** SQLite 数据库文件：data/oss.db。 */
+    public Path databaseFile() {
+        return dataDir().resolve(DATABASE_NAME);
     }
 
     public Path logDir() {
@@ -78,42 +80,8 @@ public class DataRootPaths {
         return dir;
     }
 
-    /** 单个上传会话的状态文件：temp/big-file/&lt;upload_id&gt;/session.json。 */
-    public Path bigFileSessionFile(String uploadId) {
-        return bigFileSessionDir(uploadId).resolve("session.json");
-    }
-
     public Path trashDir() {
         return root.resolve("trash");
-    }
-
-    public Path configFile() {
-        return configDir().resolve("config.json");
-    }
-
-    public Path serverFile() {
-        return configDir().resolve("server.json");
-    }
-
-    public Path userFile() {
-        return dataDir().resolve("user.json");
-    }
-
-    public Path fileIndexFile() {
-        return dataDir().resolve("file.json");
-    }
-
-    public Path shareIndexFile() {
-        return dataDir().resolve("share.json");
-    }
-
-    public Path trashIndexFile() {
-        return dataDir().resolve("trash.json");
-    }
-
-    /** 已完成的大文件索引：data/big-file.json（与 file.json 分离）。 */
-    public Path bigFileIndexFile() {
-        return dataDir().resolve("big-file.json");
     }
 
     /** 桶级条目索引：trash/.original。 */

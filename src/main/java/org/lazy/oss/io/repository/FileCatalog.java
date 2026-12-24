@@ -14,7 +14,7 @@ import java.util.function.Predicate;
 /**
  * 普通文件与大文件两个索引的统一视图。
  *
- * <p>普通文件只在 data/file.json，大文件只在 data/big-file.json；上传判重、查询、下载、
+ * <p>普通文件只在 data/oss.db 的 files 表，大文件只在 data/oss.db 的 big_files 表；上传判重、查询、下载、
  * 软删除和桶/项目级标记需要同时看到两边，因此集中在这里处理，避免业务层各自漏掉一边。</p>
  */
 @Component

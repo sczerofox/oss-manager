@@ -2,15 +2,13 @@
 setlocal enabledelayedexpansion
 chcp 65001 >nul
 
-rem Stop the process listening on OSS_PORT or config/server.json port (default 4122). ASCII-only on purpose:
-rem Chinese prompts in "set /p" can break under chcp 65001 on some cmd versions.
+rem Stop the process listening on OSS_PORT (or first arg, default 4122).
+rem Server listen config lives in data/oss.db (server_config table); default port is 4122.
+rem ASCII-only on purpose: Chinese prompts in "set /p" can break under chcp 65001 on some cmd versions.
 
 cd /d "%~dp0"
 
 if not "%~1"=="" set "OSS_PORT=%~1"
-if not defined OSS_PORT (
-    for /f "tokens=1" %%a in ('powershell -NoProfile -Command "try { $p=Join-Path (Get-Location) 'config\server.json'; if (Test-Path $p) { $c=ConvertFrom-Json ([System.IO.File]::ReadAllText($p)); if ($c.port) { $c.port } else { 4122 } } } catch { }"') do set "OSS_PORT=%%a"
-)
 if not defined OSS_PORT set "OSS_PORT=4122"
 
 set "OWNER_PID="

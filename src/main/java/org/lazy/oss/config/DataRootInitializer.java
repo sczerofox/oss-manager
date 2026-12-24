@@ -8,7 +8,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
-/** 启动即初始化数据根：目录、日志与空 JSON。失败则应用不启动（不静默重置）。 */
+/** 启动即初始化数据根：目录、日志与 data/oss.db（表与默认配置）。失败则应用不启动（不静默重置）。 */
 @Component
 @Order(0)
 public class DataRootInitializer implements ApplicationRunner {

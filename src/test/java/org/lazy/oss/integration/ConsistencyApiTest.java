@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -174,21 +175,16 @@ class ConsistencyApiTest {
         assertEquals(200, shared.statusCode(), shared.body());
         String shareId = data(shared).path("share_id").asString();
 
-        Path shareIndex = ROOT.resolve("data/share.json");
-        String originalShareJson = Files.readString(shareIndex, StandardCharsets.UTF_8);
-        ObjectNode shareTree = (ObjectNode) mapper.readTree(originalShareJson);
-        ArrayNode shareRecords = (ArrayNode) shareTree.get("shares");
-        for (JsonNode node : shareRecords) {
-            if (shareId.equals(node.path("share_id").asString())) {
-                ((ObjectNode) node).put("size", node.path("size").asLong() + 1L);
-            }
-        }
-        Files.writeString(shareIndex, mapper.writeValueAsString(shareTree), StandardCharsets.UTF_8);
+        long originalSize = TestDb.queryLong(ROOT,
+                "SELECT size FROM share_records WHERE share_id = ?", shareId);
+        TestDb.exec(ROOT, "UPDATE share_records SET size = ? WHERE share_id = ?",
+                originalSize + 1L, shareId);
 
         JsonNode shareReport = consistency();
         assertNotNull(issue(shareReport, "share_metadata_mismatch", "share_id", shareId),
                 shareReport.toString());
-        Files.writeString(shareIndex, originalShareJson, StandardCharsets.UTF_8);
+        TestDb.exec(ROOT, "UPDATE share_records SET size = ? WHERE share_id = ?",
+                originalSize, shareId);
         assertTrue(consistency().path("consistent").asBoolean());
     }
 

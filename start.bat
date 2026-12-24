@@ -5,8 +5,8 @@ chcp 65001 >nul
 rem ============================================================
 rem  oss-manager 启动脚本
 rem  - 数据根 = 本脚本所在目录（jar 与脚本放一起）
-rem  - 首次启动由 jar 自动创建 config/ data/ log/ repository/ temp/ trash/
-rem    以及六个默认 JSON、固定测试数据（用户 lazy / 桶 pet / 项目 images）
+rem  - 首次启动由 jar 自动创建 data/ log/ repository/ temp/ trash/
+rem    以及 data/oss.db（SQLite：配置与全部业务索引，不再有 config/ 目录）
 rem ============================================================
 
 cd /d "%~dp0"
@@ -40,18 +40,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem 监听地址/端口来自 config\server.json；显式设置 OSS_PORT 时只覆盖端口
-set "SERVER_ENABLED=true"
-set "CONFIG_HOST=localhost"
-set "CONFIG_PORT=4122"
-for /f "tokens=1,2,3" %%a in ('powershell -NoProfile -Command "try { $p=Join-Path (Get-Location) 'config\server.json'; if (Test-Path $p) { $c=ConvertFrom-Json ([System.IO.File]::ReadAllText($p)); if ($c.enabled -eq $false) { 'false - -' } else { $h=if ($c.host) { $c.host } else { 'localhost' }; $n=if ($c.port) { $c.port } else { 4122 }; 'true ' + $h + ' ' + $n } } } catch { }"') do (
-    set "SERVER_ENABLED=%%a"
-    set "CONFIG_HOST=%%b"
-    set "CONFIG_PORT=%%c"
-)
-if "%SERVER_ENABLED%"=="false" goto :skip_port_check
-
-set "START_PORT=%CONFIG_PORT%"
+rem 监听配置保存在 data\oss.db 的 server_config 表（默认 localhost:4122），
+rem 修改请调用 PUT /api/config/server 后重启；显式设置 OSS_PORT 时只覆盖端口
+set "START_PORT=4122"
 if defined OSS_PORT set "START_PORT=%OSS_PORT%"
 
 rem 端口占用检查：服务已在运行时不再重复启动
@@ -67,17 +58,13 @@ if not errorlevel 1 (
     pause
     exit /b 1
 )
-:skip_port_check
 
 echo.
 echo   oss-manager 启动
 echo   jar     : %JAR%
 echo   数据根  : %ROOT%
-if "%SERVER_ENABLED%"=="false" (
-    echo   监听    : 已关闭（config\server.json enabled=false）
-) else (
-    echo   监听    : %CONFIG_HOST%:%START_PORT%
-)
+echo   存储    : %ROOT%\data\oss.db（SQLite，监听配置默认 localhost:4122）
+echo   端口    : %START_PORT%（可用 OSS_PORT 覆盖；实际以 data\oss.db 的 server_config 为准）
 echo   日志    : %ROOT%\log\oss.log（错误：error.log）
 echo.
 

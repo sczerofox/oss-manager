@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * 回收站实现：data/trash.json 是桶 / 项目 / 文件三种条目的唯一索引。
+ * 回收站实现：data/oss.db 的 trash_records 表 是桶 / 项目 / 文件三种条目的唯一索引。
  *
  * <p>恢复优先级（列表排序）：桶 &gt; 项目 &gt; 文件；恢复按 trash_id 定位，
  * 桶/项目必须 force=true，目标同名文件覆盖；文件恢复不覆盖、不改名。</p>

@@ -1,6 +1,7 @@
 package org.lazy.oss.integration;
 
 import org.junit.jupiter.api.Test;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -69,10 +70,8 @@ class ServerConfigApiTest {
         assertEquals(4222, data.path("port").asInt());
         assertTrue(data.path("restart_required").asBoolean());
 
-        JsonNode stored = mapper.readTree(Files.readString(ROOT.resolve("config/server.json"),
-                StandardCharsets.UTF_8));
-        assertEquals("127.0.0.1", stored.path("host").asString());
-        assertEquals(4222, stored.path("port").asInt());
+        assertEquals("127.0.0.1", TestDb.queryString(ROOT, "SELECT host FROM server_config WHERE id = 1"));
+        assertEquals(4222L, TestDb.queryLong(ROOT, "SELECT port FROM server_config WHERE id = 1"));
 
         JsonNode status = json(send("GET", "/api/system/status", null, token)).path("data");
         assertEquals("localhost", status.path("host").asString());
@@ -100,8 +99,7 @@ class ServerConfigApiTest {
         assertEquals("127.0.0.1", disabled.path("host").asString());
         assertEquals(4222, disabled.path("port").asInt());
         assertTrue(disabled.path("restart_required").asBoolean());
-        assertFalse(mapper.readTree(Files.readString(ROOT.resolve("config/server.json"),
-                StandardCharsets.UTF_8)).path("enabled").asBoolean());
+        assertEquals(0L, TestDb.queryLong(ROOT, "SELECT enabled FROM server_config WHERE id = 1"));
     }
 
     private HttpResponse<String> send(String method, String path, String body, String token)

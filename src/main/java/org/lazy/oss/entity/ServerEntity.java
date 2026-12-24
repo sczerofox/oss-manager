@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** config/server.json：HTTP 入口开关与地址。 */
+/** data/oss.db 的 server_config 表：HTTP 入口开关与地址。 */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerEntity(int version, boolean enabled, String host, int port) {
 

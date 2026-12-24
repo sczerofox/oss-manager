@@ -1,36 +1,30 @@
 package org.lazy.oss.io.repository;
 
 import org.lazy.oss.entity.FileIndex;
-import org.lazy.oss.io.DataRootPaths;
-import org.lazy.oss.io.JsonStorage;
+import org.lazy.oss.io.SqliteDatabase;
 import org.springframework.stereotype.Repository;
 
-import java.nio.file.Files;
-
-/** data/file.json 的读写。 */
+/** 普通文件索引（SQLite files 表 + id_counters['file']）。 */
 @Repository
 public class FileIndexRepository {
 
-    private final JsonStorage storage;
-    private final DataRootPaths paths;
+    private final SqliteDatabase database;
 
-    public FileIndexRepository(JsonStorage storage, DataRootPaths paths) {
-        this.storage = storage;
-        this.paths = paths;
+    public FileIndexRepository(SqliteDatabase database) {
+        this.database = database;
     }
 
     public FileIndex load() {
-        if (!Files.exists(paths.fileIndexFile())) {
-            return FileIndex.empty();
-        }
-        return storage.read(paths.fileIndexFile(), FileIndex.class).normalized();
+        return database.read(conn -> new FileIndex(1,
+                FileIndexRows.lastId(conn, "file"),
+                FileIndexRows.selectAll(conn, "files")));
     }
 
     public void save(FileIndex index) {
-        storage.write(paths.fileIndexFile(), index.normalized());
-    }
-
-    public boolean exists() {
-        return Files.exists(paths.fileIndexFile());
+        FileIndex value = index.normalized();
+        database.write(conn -> {
+            FileIndexRows.save(conn, "files", "file", value.files(), value.lastId());
+            return null;
+        });
     }
 }

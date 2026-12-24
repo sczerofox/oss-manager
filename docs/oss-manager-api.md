@@ -2,7 +2,7 @@
 
 面向前端 / Web 调用方：覆盖登录鉴权、上下文切换、Bucket / Project、普通文件、大文件分片、回收站、分享、配置与系统状态等全部 HTTP 接口。
 
-> 默认地址：`http://localhost:4122`（实际 host/port 以运行目录 `config/server.json` 为准，可被 `--server.port` / 环境变量覆盖）。
+> 默认地址：`http://localhost:4122`（实际 host/port 以运行目录 `data/oss.db` 的 `server_config` 表 为准，可被 `--server.port` / 环境变量覆盖）。
 > 所有接口路径以 `/` 开头，没有额外的 context-path。本文示例默认 `API_BASE = http://localhost:4122`。
 
 ## 0. 先看这 7 条
@@ -13,7 +13,7 @@
 4. **服务端没有配置 CORS**。浏览器跨域直接访问会被预检拦截。开发期请用 Vite / Webpack / Nginx 反向代理 `/api`，生产环境由同源网关转发（见 [第 13 节](#13-前端接入注意事项)）。
 5. **文件 `preview_url` / `download_url` 同样需要 `X-OSS-Token`**。不能直接塞进 `<img src>` / `<a href>` / `<video src>`；需 `fetch` 带 header 取 `Blob` 后转 `URL.createObjectURL`，或走公开分享链接。**头像预览是例外**：`/api/temp/preview/user_avatar.<ext>` 无需 token，可直接给 `<img src>`。
 6. **本服务是单账号模型**：一个数据根只有一个账号；登录时若旧令牌仍有效会复用同一令牌。
-7. **用户头像**存放在 `temp/user_avatar.<ext>`（只能有一张图片），上传后预览链接会写入 `user.json` 的 `avatar` 字段，详见 [第 10 节](#10-用户头像)。
+7. **用户头像**存放在 `temp/user_avatar.<ext>`（只能有一张图片），上传后预览链接会写入 `data/oss.db` 的 `user_account` 表 `avatar` 字段，详见 [第 10 节](#10-用户头像)。
 
 ## 1. 通用约定
 
@@ -116,8 +116,8 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 | POST | `/api/user/token/renew` | 需要 | 用账号口令轮换 token |
 | POST | `/api/temp/upload` | 需要 | 上传用户头像（仅图片，multipart，字段 `file`） |
 | GET | `/api/temp/preview/{file_name}` | 公开 | 公开预览头像图片（无需 token） |
-| GET | `/api/config` | 需要 | 读取 config.json 与当前上下文 |
-| PUT | `/api/config` | 需要 | 通用部分修改 config.json（所有可配置字段，原子校验） |
+| GET | `/api/config` | 需要 | 读取 data/oss.db 的 config 表 与当前上下文 |
+| PUT | `/api/config` | 需要 | 通用部分修改 data/oss.db 的 config 表（所有可配置字段，原子校验） |
 | PUT | `/api/config/current` | 需要 | 设置当前 Bucket / Project |
 | PUT | `/api/config/token-ttl` | 需要 | 修改 token 有效期 |
 | PUT | `/api/config/max-upload-size` | 需要 | 修改普通上传大小上限 |
@@ -175,7 +175,7 @@ Content-Type: application/json
 {"username": "lazy", "password": "123456"}
 ```
 
-- 仅在**没有账号且 `data/file.json` 中没有文件记录**时成功；已有账号返回 `409 OSS-003`。
+- 仅在**没有账号且 `data/oss.db` 的 `files` 表中没有文件记录**时成功；已有账号返回 `409 OSS-003`。
 - 用户名规则：ASCII 字母、数字、`_`、`.`、`-`，最长 32 字节，不能是 `.` 或 `..`。口令不能为空。
 - 成功响应（`UserVO`，**不含 token**，创建后需再调用登录）：
 
@@ -231,7 +231,7 @@ Content-Type: application/json
 ```
 
 - 账号不存在、用户名或口令错误 → `401 OSS-020`；用户名或口令留空 → `400 OSS-001`。
-- token 是 32 位小写十六进制字符串，默认有效期 7 天（`config.json` 的 `token_ttl_seconds`）。
+- token 是 32 位小写十六进制字符串，默认有效期 7 天（`data/oss.db` 的 `config` 表 `token_ttl_seconds`）。
 - **当前 token 仍然有效时重复登录会复用同一个 token**（不会把其他标签页挤下线）。
 - 登录错误码 `OSS-020` 与 `OSS-018/019` 同为 HTTP 401，需要前端按 `error.code` 区分“凭证错误”与“未登录/过期”。
 
@@ -274,7 +274,7 @@ Content-Type: application/json
 
 - 旧口令错误 → `OSS-020`；新口令为空 → `OSS-001`。
 - 第一次修改只更换口令，token 和当前上下文保留。
-- **第二次**（账号已被标记为修改过口令）再调用并校验旧口令通过，会直接删除账号与全部业务数据（`config/ data/ repository/ temp/ trash/`，`log/` 保留），响应 `password_changed=false`、`data_deleted=true`，旧 token 立即失效，需要重新创建账号。前端必须做二次确认。
+- **第二次**（账号已被标记为修改过口令）再调用并校验旧口令通过，会直接删除账号与全部业务数据（`data/ repository/ temp/ trash/`，`log/` 保留），响应 `password_changed=false`、`data_deleted=true`，旧 token 立即失效，需要重新创建账号。前端必须做二次确认。
 
 ### 2.5 轮换 token
 
@@ -376,7 +376,7 @@ Content-Type: application/json
 - 值可以是整数字节（`10485760`）或字符串（`"10MB"`），支持 `KB` / `MB` / `GB`，范围 1 KB ~ 100 GB（`1024 ~ 107374182400` 字节）。
 - 修改后下一次普通 / URL 上传立即生效，无需重启；不影响大文件上传配置。响应为 `ConfigEntity`。
 
-### 3.5 修改 config.json（通用接口）
+### 3.5 修改 data/oss.db 的 config 表（通用接口）
 
 ```http
 PUT /api/config
@@ -397,7 +397,7 @@ Content-Type: application/json
 }
 ```
 
-按字段**部分更新** `config/config.json`：只更新请求里给出的字段，其余保持不变；响应为更新后的完整 `ConfigEntity`（字段同 3.1）。所有字段都可省略，但**至少要提供一个可修改字段**，否则返回 `400 OSS-001`。
+按字段**部分更新** `data/oss.db` 的 `config` 表：只更新请求里给出的字段，其余保持不变；响应为更新后的完整 `ConfigEntity`（字段同 3.1）。所有字段都可省略，但**至少要提供一个可修改字段**，否则返回 `400 OSS-001`。
 
 | 请求字段 | 类型 / 格式 | 校验与范围 | 生效时机 |
 |---|---|---|---|
@@ -417,8 +417,8 @@ Content-Type: application/json
 - **单位格式**：大小字段既支持 JSON 整数（字节），也支持字符串 `"10MB"` / `"1GB"` / `"512KB"` / `"2048"`（不区分 `KB/MB/GB` 大小写，不支持小数）。
 - **原子性**：先完整校验所有字段，全部通过才写盘；任意字段非法返回 `400 OSS-001`，不存在的桶/项目返回 `404 OSS-200` / `OSS-204`，本次请求不会修改任何字段。
 - **只读 / 未知字段**：`version`、`current_user` 以及未识别字段会被忽略；如果请求里只有这些字段（没有任何可修改字段），返回 `400 OSS-001`。
-- **上下文快照**：通过本接口修改 `current_bucket` / `current_project` 时，会同步更新 `data/user.json` 里的 `current_bucket` / `current_project` 快照，与 `/api/config/current` 一致。
-- 专用接口 `PUT /api/config/current`、`/token-ttl`、`/max-upload-size` 仍然保留、行为不变；它们和 `PUT /api/config` 写的是同一份 `config.json`。
+- **上下文快照**：通过本接口修改 `current_bucket` / `current_project` 时，会同步更新 `data/oss.db` 的 `user_account` 表里的 `current_bucket` / `current_project` 快照，与 `/api/config/current` 一致。
+- 专用接口 `PUT /api/config/current`、`/token-ttl`、`/max-upload-size` 仍然保留、行为不变；它们和 `PUT /api/config` 写的是同一份 `data/oss.db` 的 `config` 表。
 
 成功响应示例（节选，实际返回完整 `ConfigEntity`）：
 
@@ -442,7 +442,7 @@ Content-Type: application/json
 }
 ```
 
-### 3.6 读取 / 修改 server.json（监听配置）
+### 3.6 读取 / 修改监听配置（server_config）
 
 ```http
 GET /api/config/server
@@ -464,11 +464,11 @@ Content-Type: application/json
 {"enabled": true, "host": "0.0.0.0", "port": 4122}
 ```
 
-- 部分更新 `config/server.json`；`enabled` / `host` / `port` 至少提供一个，空对象返回 `400 OSS-001`。
+- 部分更新 `data/oss.db` 的 `server_config` 表；`enabled` / `host` / `port` 至少提供一个，空对象返回 `400 OSS-001`。
 - `enabled`：布尔值，是否启用 HTTP 服务；`enabled=false` 时下次启动不创建 Web 容器、进程直接退出。
 - `host`：监听地址（首尾空白会被去掉），支持 `localhost`、主机名、IPv4、IPv6（可带方括号，保存时去掉方括号）；不支持协议前缀、路径、端口等；非法返回 `400 OSS-001`。
 - `port`：整数，范围 `1 ~ 65535`；非法返回 `400 OSS-001`。
-- 新配置写入 `config/server.json` 后**需要重启服务**才生效；响应 `ServerConfigVO`：
+- 新配置写入 `data/oss.db` 的 `server_config` 表后**需要重启服务**才生效；响应 `ServerConfigVO`：
 
 ```json
 {
@@ -477,8 +477,8 @@ Content-Type: application/json
 }
 ```
 
-- `restart_required=true` 表示磁盘上的 `config/server.json` 与当前运行中的监听配置不一致，重启后生效；重启前 `GET /api/system/status` 仍返回当前实际监听信息。
-- 该接口改的是 `config/server.json`；`config/config.json` 的运行参数请用 3.5 的 `PUT /api/config`。
+- `restart_required=true` 表示磁盘上的 `data/oss.db` 的 `server_config` 表 与当前运行中的监听配置不一致，重启后生效；重启前 `GET /api/system/status` 仍返回当前实际监听信息。
+- 该接口改的是 `data/oss.db` 的 `server_config` 表；`data/oss.db` 的 `config` 表 的运行参数请用 3.5 的 `PUT /api/config`。
 
 ## 4. Bucket 与 Project
 
@@ -577,7 +577,7 @@ Project 操作作用于**当前 Bucket**；没有当前 Bucket 时统一返回 `
 
 ## 5. 普通文件
 
-普通文件记录在 `data/file.json`，`file_id` 形如 `oss-file-20261218-1`。所有接口作用域为当前 Bucket + 当前 Project。
+普通文件记录在 `data/oss.db` 的 `files` 表，`file_id` 形如 `oss-file-20261218-1`。所有接口作用域为当前 Bucket + 当前 Project。
 
 ### 5.1 文件对象 `FileVO`
 
@@ -787,7 +787,7 @@ Content-Type: application/json
 
 ## 6. 大文件分片上传
 
-流程：`init` → 分批/并发上传分片 `chunk`（可乱序、可断点续传）→ `status` 查缺片 → `complete` 合并入库。完成后写入 `data/big-file.json`，`file_id` 形如 `oss-big-file-YYYYMMDD-N`；之后与普通文件共用查询、下载、删除、分享、回收站接口（但 `/api/file/list` 不包含大文件，需用 `/api/big-file/list`）。
+流程：`init` → 分批/并发上传分片 `chunk`（可乱序、可断点续传）→ `status` 查缺片 → `complete` 合并入库。完成后写入 `data/oss.db` 的 `big_files` 表，`file_id` 形如 `oss-big-file-YYYYMMDD-N`；之后与普通文件共用查询、下载、删除、分享、回收站接口（但 `/api/file/list` 不包含大文件，需用 `/api/big-file/list`）。
 
 ### 6.1 初始化会话
 
@@ -1139,7 +1139,7 @@ X-OSS-Token: <token>
 ```
 
 - 必须 `force=true`（否则 `400 OSS-016`），必须带 `time`。
-- 只把 `is_valid` 置为 `false`，公开链接立即失效，但记录仍保留在 `share.json`。
+- 只把 `is_valid` 置为 `false`，公开链接立即失效，但记录仍保留在 `data/oss.db` 的 `share_records` 表。
 - 响应 `ShareDeleteVO`：
 
 ```json
@@ -1194,16 +1194,16 @@ X-OSS-Token: <token>
   "base_url": "http://localhost:4122",
   "root": "D:\\Data\\Temp\\CPPLangProjectTest\\oss",
   "ready": true,
-  "directories": {"config": true, "data": true, "log": true, "repository": true, "temp": true, "trash": true},
+  "directories": {"data": true, "log": true, "repository": true, "temp": true, "trash": true},
   "files": {
-    "config/config.json": {"exists": true, "size": 231, "modified_at": "2026-12-20T22:40:18"}
+    "data/oss.db": {"exists": true, "size": 122880, "modified_at": "2026-12-24T17:20:00"}
   },
   "config": { "current_bucket": "pet", "current_project": "images", "...": "..." },
   "user": { "username": "lazy", "...": "..." }
 }
 ```
 
-- 字段集合以实际返回为准；`config` 为完整配置，`user` 为 `UserVO`（账号不存在时可能为 `null`）。`files` 地图的键为相对数据根的路径（如 `config/config.json`），`modified_at` 是 UTC 的 ISO Instant 字符串。
+- 字段集合以实际返回为准；`config` 为完整配置，`user` 为 `UserVO`（账号不存在时可能为 `null`）。`files` 地图的键为相对数据根的路径（当前为 `data/oss.db`，v2 起配置与数据均在该 SQLite 文件内），`modified_at` 是 UTC 的 ISO Instant 字符串。
 
 ### 9.3 数据一致性检查（只读）
 
@@ -1235,7 +1235,7 @@ X-OSS-Token: <token>
 
 ## 10. 用户头像
 
-头像存储规则：整个数据根只保留一张头像，固定存放在 `temp/` 根目录，文件名为 `user_avatar.<ext>`（扩展名由真实图片内容决定）；`data/user.json` 的 `avatar` 字段保存公开预览的完整 URL。`GET /api/user`、登录与续期响应中的 `avatar` 字段同步返回该链接，未设置时为空字符串 `""`。
+头像存储规则：整个数据根只保留一张头像，固定存放在 `temp/` 根目录，文件名为 `user_avatar.<ext>`（扩展名由真实图片内容决定）；`data/oss.db` 的 `user_account` 表 `avatar` 字段保存公开预览的完整 URL。`GET /api/user`、登录与续期响应中的 `avatar` 字段同步返回该链接，未设置时为空字符串 `""`。
 
 ### 10.1 上传头像
 
@@ -1251,7 +1251,7 @@ Content-Type: multipart/form-data; boundary=----...
 - 表单字段名必须是 `file`；请求的文件名不参与存储，存储名固定为 `user_avatar.<ext>`。例如上传 PNG（文件名 `user_avatar.png`）→ 保存到 `temp/user_avatar.png`，预览地址 `http://localhost:4122/api/temp/preview/user_avatar.png`。
 - **只接受真实图片**：按文件头识别（不信任文件名 / Content-Type），支持 `png`、`jpeg`（存为 `.jpg`）、`gif`、`webp`、`bmp`；PNG/JPG/GIF/BMP 还会做解码校验。非图片、伪装扩展名、损坏文件返回 `400 OSS-001`。
 - 大小上限沿用配置 `max_upload_size`（默认 50 MiB），超限 `413 OSS-303`；空文件 `400 OSS-001`。
-- 上传成功流程：先写隐藏临时文件并完成校验 → **调用内部删除方法清空 `temp/` 根目录下已有图片（无论旧文件是否存在都执行删除）** → 写入新文件 `user_avatar.<ext>` → 把公开预览链接写入 `user.json` 的 `avatar` 字段。校验失败不会删除旧头像。
+- 上传成功流程：先写隐藏临时文件并完成校验 → **调用内部删除方法清空 `temp/` 根目录下已有图片（无论旧文件是否存在都执行删除）** → 写入新文件 `user_avatar.<ext>` → 把公开预览链接写入 `data/oss.db` 的 `user_account` 表 `avatar` 字段。校验失败不会删除旧头像。
 - `/temp/` 根目录只会保留这一张头像图片；`temp/big-file/` 会话目录、`upload-*.part` 等非图片临时内容不受影响。
 - 成功响应（`AvatarVO`）：
 
@@ -1268,7 +1268,7 @@ Content-Type: multipart/form-data; boundary=----...
 }
 ```
 
-- 再次上传会覆盖旧头像：例如旧的是 `user_avatar.png`、新上传 JPEG，则 `user_avatar.png` 被删除，生成 `user_avatar.jpg`，`user.json` 的 `avatar` 与接口响应同时变为 `.../api/temp/preview/user_avatar.jpg`；旧预览地址立即 404。
+- 再次上传会覆盖旧头像：例如旧的是 `user_avatar.png`、新上传 JPEG，则 `user_avatar.png` 被删除，生成 `user_avatar.jpg`，`data/oss.db` 的 `user_account` 表 `avatar` 与接口响应同时变为 `.../api/temp/preview/user_avatar.jpg`；旧预览地址立即 404。
 - 头像预览响应带 `Cache-Control: no-cache, no-store, must-revalidate`；如前端仍遇到浏览器缓存，可在 URL 后追加 `?v=<时间戳>`（服务端忽略查询参数）。
 
 ### 10.2 公开预览头像（无需 token）
@@ -1281,7 +1281,7 @@ GET /api/temp/preview/{file_name}
 - `{file_name}` 只接受 `user_avatar.(png|jpg|jpeg|gif|webp|bmp)`；其他文件名或文件不存在统一返回 `404` + `OSS-002` JSON 信封（不会暴露 `temp/` 下其他文件）。
 - 成功直接返回图片字节流（不是 JSON 信封），响应头包含 `Content-Type`、`Content-Length`、`Content-Disposition: inline`、`Cache-Control: no-cache, no-store, must-revalidate`、`X-Content-Type-Options: nosniff`。不支持 `Range`，头像按整图返回。
 
-### 10.3 `user.json` 中的头像字段
+### 10.3 `data/oss.db` 的 `user_account` 表中的头像字段
 
 ```json
 {
@@ -1293,7 +1293,7 @@ GET /api/temp/preview/{file_name}
 ```
 
 - 字段名：`avatar`（snake_case 下同名）；值为预览绝对地址，未设置时 `""`。
-- 旧数据根中的 `user.json` 没有 `avatar` 字段时按 `""` 读取，不报错；后续保存账号信息（登录、修改上下文等）会自动补上 `avatar`。
+- 旧数据根中的 `data/oss.db` 的 `user_account` 表 没有 `avatar` 字段时按 `""` 读取，不报错；后续保存账号信息（登录、修改上下文等）会自动补上 `avatar`。
 - 修改口令（第一次）、切换 Bucket / Project、续期等操作都会保留 `avatar`；第二次修改口令或 IPC `user.reset` 清空数据根后头像文件与 `avatar` 字段一并清空。
 
 ## 11. 错误码表
@@ -1506,9 +1506,9 @@ async function downloadFile(fileId, fileName) {
 - **恢复冲突**：桶/项目恢复可以合并覆盖，文件恢复遇到同名目标返回 `OSS-401`（不覆盖、不改名），前端需提示用户先处理同名文件。
 - **修改口令的第二次确认**：第二次改密会删除账号和全部数据，必须做强确认弹窗。
 - **请求体 JSON 字段**：全部 snake_case；注意区分 `file_id` / `file_name`、`expire_days` / `max_downloads`、`old_password` / `new_password`、`token_ttl_seconds`、`max_upload_size`、`chunk_size`、`upload_id`。
-- **改配置选接口**：`PUT /api/config` 是 `config.json` 的通用部分更新（大小字段支持 `"10MB"` 或整数字节，校验失败整次不生效）；`PUT /api/config/server` 修改 `server.json`（需重启生效，响应里看 `restart_required`）。只读字段 `version`、`current_user` 不能通过配置接口修改。
-- **状态展示**：`GET /api/system/status` 返回数据根、目录与 JSON 文件状态，适合做“系统自检”页；`consistency` 适合诊断页，不要在主列表轮询。
-- **头像上传**：请求字段是 `file`；只认真实图片内容，不认文件名后缀；上传成功会删除 `temp/` 旧头像并更新 `user.json` 的 `avatar`，前端拿到响应后应刷新 `user.avatar`（或直接使用响应里的 `avatar`）。头像上传需要 token，预览不需要。
+- **改配置选接口**：`PUT /api/config` 是 `data/oss.db` 的 `config` 表 的通用部分更新（大小字段支持 `"10MB"` 或整数字节，校验失败整次不生效）；`PUT /api/config/server` 修改 `data/oss.db 的 server_config 表`（需重启生效，响应里看 `restart_required`）。只读字段 `version`、`current_user` 不能通过配置接口修改。
+- **状态展示**：`GET /api/system/status` 返回数据根、目录与 `data/oss.db` 状态，适合做“系统自检”页；`consistency` 适合诊断页，不要在主列表轮询。
+- **头像上传**：请求字段是 `file`；只认真实图片内容，不认文件名后缀；上传成功会删除 `temp/` 旧头像并更新 `data/oss.db` 的 `user_account` 表 `avatar`，前端拿到响应后应刷新 `user.avatar`（或直接使用响应里的 `avatar`）。头像上传需要 token，预览不需要。
 
 ## 14. 相关文档
 

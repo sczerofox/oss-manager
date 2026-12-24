@@ -11,7 +11,7 @@
 1. **使用 `--oss.root=.` 相对路径**：Springboot IO路径解析异常，日志打印创建目录，磁盘实际不生成文件夹。✅解决：全部使用绝对路径。
 2. **SELinux安全机制拦截**：静默阻止目录创建，程序无报错。✅解决：永久设置为`permissive`宽容模式。
 3. **/opt目录sudo创建的文件夹属主为root**，普通lazy用户无写权限，报日志文件找不到。✅解决：数据放在/home/lazy下，确认属主为lazy:lazy。
-4. **修改config/server.json后服务不生效**：配置文件仅启动时读取，修改后**必须重启服务**。
+4. **修改监听配置后服务不生效**：`data/oss.db` 的 `server_config` 表只在启动前读取，通过接口或 sqlite 修改后**必须重启服务**。
 5. **nohup重定向输出问题**：`> app.out 2>&1`日志输出到app.out，不是默认nohup.out。
 6. **IPC命名管道警告**：IPC仅Windows可用，Linux出现警告属于正常，不影响HTTP接口。
 
@@ -36,24 +36,31 @@ sudo chown -R lazy:lazy /home/lazy/oss-manager
 chmod 755 /home/lazy/oss-manager
 ```
 
-### 3. 修改监听配置（允许外部访问，host=0.0.0.0）
+### 3. 修改监听配置（允许外部访问，host=172.20.10.10）
+
+v2 起监听配置保存在 `data/oss.db` 的 `server_config` 表（不再有 `config/server.json`），修改方式二选一：
 
 ```
-cd /home/lazy/oss-manager
-cat > config/server.json <<'EOF'
-{
-  "version": 1,
-  "enabled": true,
-  "host": "172.20.10.10",
-  "port": 4122
-}
-EOF
-# 校验配置文件
-cat config/server.json
+# 方式一（推荐）：启动后通过本机 HTTP 接口修改，再重启生效
+# 先用默认 localhost:4122 启动（前台测试或 nohup/systemd 均可）
+TOKEN=$(curl -s -X POST http://127.0.0.1:4122/api/user/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"你的账号","password":"你的密码"}' \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['token'])")
+curl -s -X PUT http://127.0.0.1:4122/api/config/server \
+  -H "X-OSS-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"enabled":true,"host":"172.20.10.10","port":4122}'
+
+# 方式二：本机有 sqlite3 时直接改数据库（node/其它工具亦可）
+# sqlite3 data/oss.db "UPDATE server_config SET host='172.20.10.10', port=4122 WHERE id=1;"
+# sqlite3 data/oss.db "SELECT enabled,host,port FROM server_config;"
+
+# 修改后重启服务生效
 ```
 
 > `host` 同时用于监听地址与下载/预览/分享链接拼接（`http://<host>:<port>`）。  
 > 需要外部访问时填本机对外 IP/主机名（示例 `172.20.10.10`，生成链接 `http://172.20.10.10:4122`）；若写 `0.0.0.0` 监听所有网卡，生成的链接也会是 `http://0.0.0.0:4122`，浏览器无法直接访问。修改后必须重启服务生效。
+> 数据与配置统一存放在 `data/oss.db`（SQLite）；旧版 `config/*.json`、`data/*.json` 不再读取、不自动迁移，升级 v2 请清空旧数据根重新初始化。
 
 ### 4. 防火墙放行4122端口
 
@@ -119,7 +126,7 @@ sudo systemctl enable oss-manager
 sudo systemctl start oss-manager
 # 查看状态
 sudo systemctl status oss-manager
-# 重启服务（修改server.json后必须执行）
+# 重启服务（修改监听配置后必须执行）
 sudo systemctl restart oss-manager
 # 停止服务
 sudo systemctl stop oss-manager
@@ -158,8 +165,7 @@ http://172.20.10.10:4122/api/system/ping
 ```
 /home/lazy/oss-manager
 ├── oss-manager‑1.0.0.jar    # 程序包
-├── config/                  # 配置文件夹 server.json config.json
-├── data/                    # 业务元数据json
+├── data/                    # SQLite：oss.db（config/server_config/user_account/files/big_files/share_records/trash_records/big_file_sessions）
 ├── repository/              # 真实文件存储
 ├── log/                     # 日志
 ├── temp/                    # 分片上传临时目录
@@ -168,7 +174,7 @@ http://172.20.10.10:4122/api/system/ping
 
 ## 六、故障排查速查清单
 
-1. 访问不通：`ss -tlnp | grep 4122`，确认0.0.0.0:4122监听；检查防火墙。
+1. 访问不通：`ss -tlnp | grep 4122`，确认监听地址（`server_config.host`）；检查防火墙与 `config/server` 配置。
 2. 修改配置不生效：`sudo systemctl restart oss-manager`。
 3. 启动失败：`journalctl -u oss-manager -f`看报错日志。
 4. 目录无法创建：确认SELinux状态`getenforce`，确认文件夹属主`lazy:lazy`。

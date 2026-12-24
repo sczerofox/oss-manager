@@ -22,12 +22,12 @@ public interface BigFileService {
 
     BigFileAbortVO abort(String uploadId, boolean force);
 
-    /** 已完成的大文件（data/big-file.json），默认按名称排序。 */
+    /** 已完成的大文件（data/oss.db 的 big_files 表），默认按名称排序。 */
     PageVO<FileVO> list(int page, int size);
 
     /** 已完成的大文件，支持 name / size / id 排序与搜索。 */
     PageVO<FileVO> list(int page, int size, String sort, String search);
 
-    /** 进行中的上传会话（temp/big-file/<upload_id>/session.json）。 */
+    /** 进行中的上传会话（data/oss.db 的 big_file_sessions 表）。 */
     PageVO<BigFileStatusVO> sessions(int page, int size);
 }

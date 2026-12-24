@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -150,13 +151,11 @@ class IpcUserApiTest {
             assertTrue(login(client, "lazy", "123456").isBlank());
             assertFalse(data(client, null, "user.check", Map.of()).path("normal").asBoolean());
 
-            // 公开重置可重复调用；无账号但 file.json 有数据时禁止创建用户。
-            Files.writeString(ROOT.resolve("data/file.json"), """
-                    {"version":1,"last_id":"oss-file-20261215-1","files":[
-                      {"file_id":"oss-file-20261215-1","file_name":"guard.txt",
-                       "bucket":"pet","project":"images","size":1,"md5":"x"}
-                    ]}
-                    """, StandardCharsets.UTF_8);
+            // 公开重置可重复调用；无账号但 files 表有数据时禁止创建用户。
+            TestDb.exec(ROOT, "INSERT INTO files (file_id, seq, user, bucket, project, file_name, "
+                            + "extension, file_type, size, md5, is_trash, trash_reason, deleted_at) "
+                            + "VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '')",
+                    "oss-file-20261215-1", "lazy", "pet", "images", "guard.txt", ".txt", "text", 1L, "x");
             JsonNode blocked = send(client, null, "user.create",
                     Map.of("username", "lazy", "password", "123456"));
             assertFalse(blocked.path("ok").asBoolean());

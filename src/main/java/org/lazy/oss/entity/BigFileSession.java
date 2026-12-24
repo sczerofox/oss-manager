@@ -2,7 +2,7 @@ package org.lazy.oss.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
-/** temp/big-file/<upload_id>/session.json 里的上传会话；分片在同目录的 chunks/。 */
+/** data/oss.db 的 big_file_sessions 表 里的上传会话；分片在同目录的 chunks/。 */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record BigFileSession(
         int version,

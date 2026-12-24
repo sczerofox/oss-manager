@@ -1,5 +1,6 @@
 package org.lazy.oss.service;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lazy.oss.common.error.ErrorCode;
@@ -11,7 +12,7 @@ import org.lazy.oss.entity.FileIndex;
 import org.lazy.oss.exception.BizException;
 import org.lazy.oss.io.DataRootPaths;
 import org.lazy.oss.io.FileStorage;
-import org.lazy.oss.io.JsonStorage;
+import org.lazy.oss.io.SqliteDatabase;
 import org.lazy.oss.io.RemoteFileDownloader;
 import org.lazy.oss.io.RepositoryScanner;
 import org.lazy.oss.io.repository.BigFileRepository;
@@ -33,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.mock.env.MockEnvironment;
@@ -46,6 +48,15 @@ class FileServiceTest {
 
     @TempDir
     Path root;
+
+    private final List<SqliteDatabase> opened = new ArrayList<>();
+
+    @AfterEach
+    void closeDatabases() {
+        for (SqliteDatabase database : opened) {
+            database.close();
+        }
+    }
 
     @Test
     void uploadsFileToRepositoryAndFileJson() throws Exception {
@@ -203,17 +214,16 @@ class FileServiceTest {
 
     private Ctx ctx() {
         DataRootPaths paths = new DataRootPaths(new OssProperties(root));
-        JsonStorage json = new JsonStorage();
-        ConfigRepository configRepo = new ConfigRepository(json, paths);
-        ServerConfigRepository serverRepo = new ServerConfigRepository(json, paths);
-        UserRepository userRepo = new UserRepository(json, paths);
-        FileIndexRepository indexRepo = new FileIndexRepository(json, paths);
-        ShareRepository shareRepo = new ShareRepository(json, paths);
-        TrashRepository trashRepo = new TrashRepository(json, paths);
-        BigFileRepository bigFileRepo = new BigFileRepository(json, paths);
+        SqliteDatabase database = new SqliteDatabase(paths);
+        opened.add(database);
+        ConfigRepository configRepo = new ConfigRepository(database);
+        ServerConfigRepository serverRepo = new ServerConfigRepository(database);
+        UserRepository userRepo = new UserRepository(database);
+        FileIndexRepository indexRepo = new FileIndexRepository(database);
+        TrashRepository trashRepo = new TrashRepository(database);
+        BigFileRepository bigFileRepo = new BigFileRepository(database);
 
-        new DataRootServiceImpl(paths, json, configRepo, serverRepo, userRepo,
-                indexRepo, shareRepo, trashRepo, bigFileRepo).initialize();
+        new DataRootServiceImpl(paths, database, configRepo, serverRepo).initialize();
         try {
             Files.createDirectories(paths.projectDir("pet", "images"));
         } catch (IOException e) {

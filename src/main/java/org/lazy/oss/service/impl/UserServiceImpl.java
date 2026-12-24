@@ -10,6 +10,7 @@ import org.lazy.oss.entity.ConfigEntity;
 import org.lazy.oss.entity.UserEntity;
 import org.lazy.oss.exception.BizException;
 import org.lazy.oss.io.DataRootPaths;
+import org.lazy.oss.io.SqliteDatabase;
 import org.lazy.oss.io.repository.ConfigRepository;
 import org.lazy.oss.io.repository.FileIndexRepository;
 import org.lazy.oss.io.repository.UserRepository;
@@ -34,7 +35,7 @@ import java.util.stream.Stream;
 public class UserServiceImpl implements UserService {
 
     private static final List<String> RESET_DIRECTORIES =
-            List.of("config", "data", "repository", "temp", "trash");
+            List.of("data", "repository", "temp", "trash");
     private static final String USER_DELETED_MESSAGE =
             "删除用户成功，使用user create <username> 或者http创建用户";
 
@@ -43,15 +44,18 @@ public class UserServiceImpl implements UserService {
     private final FileIndexRepository fileIndexRepository;
     private final DataRootService dataRootService;
     private final DataRootPaths paths;
+    private final SqliteDatabase database;
 
     public UserServiceImpl(UserRepository userRepository, ConfigRepository configRepository,
                            FileIndexRepository fileIndexRepository,
-                           DataRootService dataRootService, DataRootPaths paths) {
+                           DataRootService dataRootService, DataRootPaths paths,
+                           SqliteDatabase database) {
         this.userRepository = userRepository;
         this.configRepository = configRepository;
         this.fileIndexRepository = fileIndexRepository;
         this.dataRootService = dataRootService;
         this.paths = paths;
+        this.database = database;
     }
 
     @Override
@@ -103,7 +107,7 @@ public class UserServiceImpl implements UserService {
         }
         if (!fileIndexRepository.load().files().isEmpty()) {
             throw new BizException(ErrorCode.ALREADY_EXISTS,
-                    "file.json 中已有文件数据，不能创建用户");
+                    "数据中已有文件记录，不能创建用户");
         }
 
         String now = TimeUtils.nowIso();
@@ -152,7 +156,7 @@ public class UserServiceImpl implements UserService {
                 "口令修改成功，再次修改将删除全部数据");
     }
 
-    /** 重置账号：无需 token；删除 config/data/repository/temp/trash 后重建空骨架，log 保留。 */
+    /** 重置账号：无需 token；删除 data/repository/temp/trash 后重建空骨架，log 保留。 */
     @Override
     public synchronized UserResetVO reset() {
         UserEntity user = userRepository.load();
@@ -220,6 +224,8 @@ public class UserServiceImpl implements UserService {
     }
 
     private void resetAllData() {
+        // 先关闭 SQLite 连接释放 data/oss.db 文件锁，再删除目录并重建空数据根
+        database.close();
         for (String directory : RESET_DIRECTORIES) {
             deleteRecursively(paths.root().resolve(directory));
         }

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -116,9 +117,8 @@ class AvatarApiTest {
         assertArrayEquals(pngBytes, Files.readAllBytes(stored));
         assertEquals(List.of("user_avatar.png"), tempImages());
 
-        // 写入 user.json 的 avatar 字段
-        JsonNode userJson = readUserJson();
-        assertEquals(expectedUrl, userJson.path("avatar").asString());
+        // 写入 SQLite user_account.avatar 字段
+        assertEquals(expectedUrl, readUserAvatar());
         assertEquals(expectedUrl, json(get("/api/user")).path("data").path("avatar").asString());
 
         // 公开预览：不带 token 也能拿到原图字节
@@ -147,7 +147,7 @@ class AvatarApiTest {
         assertArrayEquals(jpgBytes, Files.readAllBytes(ROOT.resolve("temp/user_avatar.jpg")));
         assertEquals(List.of("user_avatar.jpg"), tempImages(), "temp/ 只能保留一张头像图片");
 
-        assertEquals(expectedUrl, readUserJson().path("avatar").asString());
+        assertEquals(expectedUrl, readUserAvatar());
         assertEquals(expectedUrl, json(get("/api/user")).path("data").path("avatar").asString());
 
         // 旧预览地址已失效；新地址公开可访问
@@ -161,12 +161,12 @@ class AvatarApiTest {
     @Test
     @Order(5)
     void failedUploadKeepsPreviousAvatarAndPreviewRejectsOtherNames() throws Exception {
-        String before = readUserJson().path("avatar").asString();
+        String before = readUserAvatar();
         HttpResponse<String> bad = uploadMultipart("user_avatar.png",
                 new byte[]{1, 2, 3, 4}, token);
         assertEquals(400, bad.statusCode(), bad.body());
         assertEquals("OSS-001", errorCode(bad));
-        assertEquals(before, readUserJson().path("avatar").asString());
+        assertEquals(before, readUserAvatar());
         assertTrue(Files.isRegularFile(ROOT.resolve("temp/user_avatar.jpg")));
         assertEquals(List.of("user_avatar.jpg"), tempImages());
 
@@ -186,8 +186,8 @@ class AvatarApiTest {
         }
     }
 
-    private JsonNode readUserJson() throws IOException {
-        return mapper.readTree(Files.readString(ROOT.resolve("data/user.json"), StandardCharsets.UTF_8));
+    private String readUserAvatar() {
+        return TestDb.queryString(ROOT, "SELECT avatar FROM user_account WHERE id = 1");
     }
 
     private static byte[] imageBytes(String format, int width, int height, Color color) throws IOException {

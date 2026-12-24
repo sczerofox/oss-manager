@@ -11,8 +11,8 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 | 能力 | 状态 |
 |---|---|
 | 标准 Spring Boot 分层结构（controller → service → io → entity） | ✅ |
-| 运行目录自动初始化：`config/ data/ log/ repository/ temp/ trash/` | ✅ |
-| 七个默认 JSON 的创建、读取、校验、原子写入 | ✅ |
+| 运行目录自动初始化：`data/ log/ repository/ temp/ trash/`（无 config/ 目录） | ✅ |
+| SQLite 数据库 `data/oss.db` 自动建表、默认配置写入与事务读写 | ✅ |
 | 单账号：HTTP / IPC 创建（未认证，仅允许一个账号）、一次性改密、重置 | ✅ |
 | Bucket / Project 的列表、创建、切换（目录即实体，名称统一小写） | ✅ |
 | 账号登录（PBKDF2-SHA256，10 万轮）与令牌认证 | ✅ |
@@ -32,15 +32,10 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 <数据根>/
 ├── oss-manager-1.0.0.jar
 ├── start.bat
-├── config/
-│   ├── config.json       当前用户 / 当前 Bucket / 当前 Project / 上传上限等
-│   └── server.json       网络服务开关与地址
 ├── data/
-│   ├── user.json         单账号文件；无账号时为 {"version":1}
-│   ├── file.json         {"version":1,"last_id":"","files":[]}
-│   ├── share.json        {"version":1,"last_id":"","shares":[]}
-│   ├── trash.json        {"version":1,"last_id":"","trash":[]}
-│   └── big-file.json     {"version":1,"last_id":"","files":[]}
+│   └── oss.db            SQLite 数据库（唯一存储：配置 + 全部业务索引）
+│                         config / server_config / user_account / files / big_files /
+│                         share_records / trash_records / big_file_sessions / id_counters
 ├── log/
 │   ├── oss.log           全部日志（超过 3MB 只保留最新 20 行）
 │   ├── web.log           每次网络访问（超过 3MB 只保留最新 20 行）
@@ -66,7 +61,7 @@ $dst = 'D:\Data\Temp\CPPLangProjectTest\oss'
 copy target\oss-manager-1.0.0.jar $dst -Force
 copy start.bat $dst -Force
 
-# 启动（首次启动自动建目录、JSON；不创建账号、Bucket 或 Project）
+# 启动（首次启动自动建目录与 data/oss.db；不创建账号、Bucket 或 Project）
 cd $dst
 .\start.bat
 ```
@@ -76,56 +71,51 @@ cd $dst
 启动日志示例：
 
 ```text
-数据根新建目录：config, data, repository, temp, trash
-数据根新建文件：config/config.json, config/server.json, data/user.json, ...
+数据根新建目录：data, log, repository, temp, trash
+数据根新建文件：data/oss.db, log/oss.log, log/error.log, log/web.log
 数据根初始化完成
 ```
 
 开发目录保持干净：运行期目录已在 `.gitignore` 里；自动化测试的数据根也全部指向
-`target/` 或系统临时目录，不会在工程根目录生成 `config/ data/ repository/`。
+`target/` 或系统临时目录，不会在工程根目录生成 `data/ repository/`。
 
 ## 账号与初始数据
 
 服务启动**不会**创建任何默认账号、Bucket 或 Project；首次启动后数据根只有空骨架。
 
 - 首次使用通过 `POST /api/user/create` 或 IPC `user.create` 创建唯一账号；
-- 已有账号，或 `data/file.json` 中已存在文件记录时，创建返回 `OSS-003`；
-- 创建成功后清空当前 Bucket / Project，并把 `config.json` 的 `current_user` 设为该账号；
+- 已有账号，或 `data/oss.db` 的 `files` 表中已存在文件记录时，创建返回 `OSS-003`；
+- 创建成功后清空当前 Bucket / Project，并把 `data/oss.db` 的 `config` 表 `current_user` 设为该账号；
 - 账号只允许一个；用户名使用 ASCII 字母、数字、`_`、`.`、`-`，最长 32 字节；
 - 修改口令需携带有效令牌并验证旧口令，只能修改一次；第二次修改（旧口令校验通过）会删除账号及业务数据，保留 `log/`；
 - 重置账号只提供 IPC 接口 `user.reset`（别名 `user.delete`），不需要令牌；
-  CLI 侧必须先询问 `y/N`，再用 8 位随机数二次确认，服务端清除 `config/ data/ repository/ temp/ trash/` 后重建空骨架。
+  CLI 侧必须先询问 `y/N`，再用 8 位随机数二次确认，服务端清除 `data/ repository/ temp/ trash/` 后重建空骨架。
 
 ## 监听地址配置
 
-HTTP 监听开关、地址和端口保存在 `config/server.json`：
+HTTP 监听开关、地址和端口保存在 `data/oss.db` 的 `server_config` 表（单行）：
 
-```json
-{
-  "version": 1,
-  "enabled": true,
-  "host": "localhost",
-  "port": 4122
-}
-```
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 是否启用 HTTP 服务；`false` 时不创建 Web 容器，只完成数据根初始化，随后进程以退出码 `0` 退出 |
+| `host` | `localhost` | 监听地址；`localhost` 只监听本机回环地址，`0.0.0.0` 监听所有网卡；支持 IPv4、IPv6 和主机名 |
+| `port` | `4122` | 监听端口，必须在 `1～65535` 之间 |
 
-- `enabled=false` 时不创建 Web 容器，只完成数据根初始化，随后进程以退出码 `0` 退出，不提供 HTTP 服务；此时 IPC 管道也会随进程退出，不能靠关闭 HTTP 常驻；
-- `host=localhost` 只监听本机回环地址；改为 `0.0.0.0` 才监听所有网卡；支持 IPv4、IPv6 和主机名；
-- `port` 必须在 `1～65535` 之间；
-- 配置在**启动时读取**，修改后必须重启服务才生效；运行中的 `port` / `host` 在重启前保持不变；
-- 管理接口：
+- 配置在**启动前读取**（`ServerStartupConfig` 直接读 `data/oss.db`），修改后必须重启服务才生效；运行中的 `port` / `host` 在重启前保持不变；
+- 管理接口（HTTP API 不变）：
   - `GET /api/config/server` 读取当前保存的配置，返回 `enabled`、`host`、`port`、`restart_required`；
   - `PUT /api/config/server` 部分更新 `enabled` / `host` / `port`，至少传一个字段；保存后返回 `restart_required`；
-- 端口优先级：显式 Spring `server.port`（例如 `--server.port=0`）> 环境变量 `OSS_PORT` > `config/server.json` 的 `port`；
-- 生成的 `preview_url` / `download_url` / 分享链接使用**生效的监听 host + 实际端口**；IPv6 地址会加方括号，默认是 `http://localhost:4122`；
-- `start.bat` 会读取 `config/server.json` 做端口占用检查和启动提示；`stop.bat` 的端口优先级为：脚本参数 > `OSS_PORT` > `config/server.json` > `4122`。
+  - IPC 也可用 `config.server.set` 修改；
+- 端口优先级：显式 Spring `server.port`（例如 `--server.port=0`）> 环境变量 `OSS_PORT` > `data/oss.db` 的 `server_config.port`；
+- 生成的 `preview_url` / `download_url` / 分享链接 / 头像预览链接 / `GET /api/system/status` 的 `base_url` 使用**生效的监听 host + 实际端口**；IPv6 地址会加方括号，默认是 `http://localhost:4122`；
+- `start.bat` 只做端口占用检查与启动提示（默认 4122，可用 `OSS_PORT` 覆盖）；`stop.bat` 的端口优先级为：脚本参数 > `OSS_PORT` > `4122`。
 
 ## 认证与令牌规则
 
 - 公开接口只有 `POST /api/user/login`、`POST /api/user/create`（别名 `/add`）、`GET /api/system/ping` 与公开分享链接 `GET /api/share/s/{token}`，其余 `/api/**` 请求都必须携带有效令牌；
-- 创建账号未认证：已有用户或 `data/file.json` 非空时返回 `OSS-003`；请求体 `{"username":"lazy","password":"..."}`；
+- 创建账号未认证：已有用户或 `data/oss.db` 的 `files` 表 非空时返回 `OSS-003`；请求体 `{"username":"lazy","password":"..."}`；
 - 修改口令需要令牌：`POST` 或 `PUT /api/user/password`（别名 `/update`），请求体 `{"username":"...","old_password":"...","new_password":"..."}`；第一次成功后旧口令失效，第二次（旧口令正确）会删除账号和全部业务数据；
-- 令牌是 32 位小写十六进制字符串，保存在 `data/user.json`，有效期由 `config.json` 的 `token_ttl_seconds` 控制（默认 `604800` 秒，即 7 天）；
+- 令牌是 32 位小写十六进制字符串，保存在 `data/oss.db` 的 `user_account` 表，有效期由 `data/oss.db` 的 `config` 表 `token_ttl_seconds` 控制（默认 `604800` 秒，即 7 天）；
 - 请求头**只接受** `X-OSS-Token: <token>`；`Authorization: Bearer`、`X-FMT-Token` 等其他写法都按无令牌处理；
 - `POST /api/user/login` 返回账号信息与 `token`、`token_issued_at`、`token_expires_at`；当前令牌仍然有效时重复登录会复用同一令牌，避免把其它客户端的会话挤掉；
 - `POST /api/user/token/renew` 需要携带当前有效令牌，用用户名和口令续期，**总是生成新令牌**，旧令牌立即失效；令牌过期后不能续期，请重新登录；
@@ -148,7 +138,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
   ```json
   {"url":"https://example.com/a.txt","file_name":"可选"}
   ```
-  服务端下载 `http://` / `https://` 来源后按普通文件入库（写入 `data/file.json`，ID 为 `oss-file-YYYYMMDD-N`）；
+  服务端下载 `http://` / `https://` 来源后按普通文件入库（写入 `data/oss.db` 的 `files` 表，ID 为 `oss-file-YYYYMMDD-N`）；
   目标固定为**当前 Bucket + 当前 Project**，请求里的 `bucket` / `project` 字段会被忽略；
   `file_name` 优先，留空时取请求 `url` 路径最后一段（先解码百分号，返回的 `preview_url` / `download_url` 仍保留原始文件名）；
   `file_name` 可不写扩展名：优先沿用 URL 路径最后一段的后缀，URL 无后缀（如 hash 链接）时按下载内容的文件头自动识别并补全（如 JPEG → `.jpg`、PNG → `.png`；支持 jpg/png/gif/bmp/webp/wav/pdf/zip/gz/rar/7z/mp4/mp3/ogg/flac），无法识别时保持原名；
@@ -157,18 +147,18 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
   与普通上传共用内容判重（`OSS-304`）和同名冲突（`OSS-105`）规则；
 - `name` 优先于 multipart 里的原始文件名；
 - 作用域：默认当前 Bucket / Project，也可以显式指定；
-- 上限：`config.json` 的 `max_upload_size`（默认 50MB），超过返回 `OSS-303`；
+- 上限：`data/oss.db` 的 `config` 表 `max_upload_size`（默认 50MB），超过返回 `OSS-303`；
 - 运行中可通过 `PUT /api/config/max-upload-size` 修改这个上限：请求体可以是
   `{"max_upload_size":"10MB"}` 或 `{"max_upload_size":10485760}`；支持纯字节以及
   `KB` / `MB` / `GB`，范围 1KB～100GB（非法格式或越界返回 `OSS-001`）；
-  写入 `config.json` 后**下一次普通上传 / URL 上传立即按新上限校验，无需重启**；
+  写入 `data/oss.db` 的 `config` 表后**下一次普通上传 / URL 上传立即按新上限校验，无需重启**；
   不影响大文件分片上传的 `max_large_upload_size`、分片大小等配置；
 - 判重（同一个 Project 内）：
   - 内容相同 → `OSS-304 文件已存在`；
   - 内容不同但同名 → `OSS-105 文件名重复，请修改文件名`；
 - 文件名校验：路径分隔符、控制字符、不可见字符、Windows 保留名、与 `oss-file-YYYYMMDD-N` / `oss-big-file-YYYYMMDD-N` 同形 → `OSS-100～106`；
-- 普通文件 ID：`oss-file-YYYYMMDD-N`，写入 `data/file.json`；大文件 ID：`oss-big-file-YYYYMMDD-N`，写入 `data/big-file.json`；各自的 `last_id` 记录当天已分配的最大 ID，**初始为空字符串，首次分配后不再回退，永久删除后也不复用**；
-- 删除是软删除：文件移到 `trash/.files/<bucket>/<project>/<file_id>/`（按 file_id 隔离，同名文件删多次不会互相覆盖），`file.json` 记录置 `is_trash=true`；
+- 普通文件 ID：`oss-file-YYYYMMDD-N`，写入 `data/oss.db` 的 `files` 表；大文件 ID：`oss-big-file-YYYYMMDD-N`，写入 `data/oss.db` 的 `big_files` 表；各自的 `last_id` 记录当天已分配的最大 ID，**初始为空字符串，首次分配后不再回退，永久删除后也不复用**；
+- 删除是软删除：文件移到 `trash/.files/<bucket>/<project>/<file_id>/`（按 file_id 隔离，同名文件删多次不会互相覆盖），`data/oss.db` 的 `files` 表 记录置 `is_trash=true`；
 - 预览：图片、文本/JSON/XML/PDF、视频/音频内联返回；视频/音频支持 HTTP Range（206），浏览器可拖动进度条；其余类型返回 `OSS-701`；
 - `/api/file/list` 只返回**当前 Bucket + 当前 Project** 的普通文件；大文件用 `/api/big-file/list` 单独列出。两者共用同一套 Bucket / Project 上下文；
 - `/api/file/list` 与 `/api/big-file/list` 支持 `search` 与 `sort` 查询参数，排序和搜索规则见下一节；
@@ -201,8 +191,8 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 
 ## 大文件分片上传规则
 
-- 前缀统一为 `/api/big-file/`；**上传会话只存在临时目录**，完成后的大文件元数据单独写入 `data/big-file.json`，与普通文件的 `data/file.json` 完全分开；`bucket` / `project` 与普通文件、分享共用同一套上下文；
-- 会话文件：`temp/big-file/<upload_id>/session.json`；分片：`temp/big-file/<upload_id>/chunks/<index>.part`；完成、取消或过期后删除整个会话目录；`temp/big-file/` 变空时一并删除，只保留 `temp/`；
+- 前缀统一为 `/api/big-file/`；**上传会话只存在临时目录**，完成后的大文件元数据单独写入 `data/oss.db` 的 `big_files` 表，与普通文件的 `data/oss.db` 的 `files` 表 完全分开；`bucket` / `project` 与普通文件、分享共用同一套上下文；
+- 会话文件：`data/oss.db` 的 `big_file_sessions` 表；分片：`temp/big-file/<upload_id>/chunks/<index>.part`；完成、取消或过期后删除整个会话目录；`temp/big-file/` 变空时一并删除，只保留 `temp/`；
 - 流程：`init` → 逐片上传（可并发、可乱序）→ `status` 查询缺少的分片 → `complete` 合并入库；
 - 初始化：`POST /api/big-file/init`
   ```json
@@ -219,24 +209,24 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 - 总片数 `ceil(size / chunk_size)`，序号从 **0** 开始；最后一片大小为 `size - chunk_size * (total_chunks - 1)`；
 - 上传分片：`POST /api/big-file/chunk/{upload_id}/{index}`，`multipart/form-data`，字段名 `file`；单片大小必须严格等于该片应有大小，否则 `OSS-602`；
 - 断点续传：`GET /api/big-file/status/{upload_id}` 返回 `uploaded`、`missing`、`received_chunks`、`received_bytes`、`expire_time`；
-- 完成：`POST /api/big-file/complete/{upload_id}`；服务端校验所有分片、合并、计算 MD5（若 init 传了 `md5` 会比对），再按普通文件的同 Project 判重规则入库；成功后大文件记录写入 `data/big-file.json`，ID 为 `oss-big-file-YYYYMMDD-N`，并删除临时会话目录；`temp/big-file/` 变空时删除该父目录；
-- 取消：`DELETE /api/big-file/abort/{upload_id}?force=true&time=...`；`force=true` 与 `time` 必传；只删除临时会话和分片，不影响已完成的 `data/big-file.json`；同样在 `temp/big-file/` 变空时删除父目录；
+- 完成：`POST /api/big-file/complete/{upload_id}`；服务端校验所有分片、合并、计算 MD5（若 init 传了 `md5` 会比对），再按普通文件的同 Project 判重规则入库；成功后大文件记录写入 `data/oss.db` 的 `big_files` 表，ID 为 `oss-big-file-YYYYMMDD-N`，并删除临时会话目录；`temp/big-file/` 变空时删除该父目录；
+- 取消：`DELETE /api/big-file/abort/{upload_id}?force=true&time=...`；`force=true` 与 `time` 必传；只删除临时会话和分片，不影响已完成的 `data/oss.db` 的 `big_files` 表；同样在 `temp/big-file/` 变空时删除父目录；
 - 大文件完成后与普通文件共用 Bucket / Project / 回收站 / 分享；区别只在元数据文件与 `file_id` 前缀，`/api/file/list` 不会混入大文件；
-- 默认上限：单文件 8GB、分片默认 8MB 且最大 10MB、会话有效期 24 小时、同时最多 4 个上传会话；分别对应 `config.json` 的 `max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user`；
+- 默认上限：单文件 8GB、分片默认 8MB 且最大 10MB、会话有效期 24 小时、同时最多 4 个上传会话；分别对应 `data/oss.db` 的 `config` 表 `max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user`；
 - 错误码：会话不存在 `OSS-600`、过期 `OSS-601`、分片无效/大小不符 `OSS-602`、分片不完整 `OSS-603`、会话过多 `OSS-604`、MD5 不符 `OSS-605`。
 
 ## 回收站规则（桶 / 项目 / 文件）
 
-- 唯一索引是 `data/trash.json`（结构类似 `file.json`：`version`、`last_id`、`trash[]`）；
+- 唯一索引是 `data/oss.db` 的 `trash_records` 表（结构类似 `data/oss.db` 的 `files` 表：`version`、`last_id`、`trash[]`）；
 - 每条记录带 `trash_id`（`oss-trash-YYYYMMDD-N`）、`type`（bucket/project/file）、`name`、`bucket`、`project`、`size`、`files`、`deleted_at`、`is_delete`；
-- 列表只返回 `is_delete=false` 的条目；`is_delete=true` 的记录保留在 `trash.json` 里（可按 `trash_id` 查详情），但不会再出现在回收站列表；
+- 列表只返回 `is_delete=false` 的条目；`is_delete=true` 的记录保留在 `data/oss.db` 的 `trash_records` 表里（可按 `trash_id` 查详情），但不会再出现在回收站列表；
 - `is_delete=false` 在回收站里可恢复；永久删除/清空后置 `is_delete=true`，`present=false`，该条目不能再恢复；
 - 列表按 **桶 > 项目 > 文件** 排序；
 - 恢复统一按 `trash_id`：`POST /api/trash/restore/{trash_id}?force=true`
   - 桶 / 项目 **必须 `force=true`**，文件恢复不需要；
   - 目标桶/项目已存在时合并恢复，**同名文件直接覆盖**，目标里其它文件保留；
   - 文件恢复仍是不覆盖、不改名（目标存在 → `OSS-401`），原桶/项目不存在 → `OSS-402`；
-- 永久删除：`DELETE /api/trash/delete/{trash_id}?force=true`，桶/项目/文件都支持，会删除物理数据并移除对应 `file.json` 记录；
+- 永久删除：`DELETE /api/trash/delete/{trash_id}?force=true`，桶/项目/文件都支持，会删除物理数据并移除对应 `data/oss.db` 的 `files` 表 记录；
 - 清空：`GET/DELETE /api/trash/empty?force=true`，清空整个回收站（三种类型，包含 `is_delete=true` 的历史记录），必须 `force`；
 - 删除非空桶/项目需要 `force=true`；删除后配置里的当前桶/项目会被清空。
 - 永久删除 / 清空 / 恢复之后会自动递归清理 `trash/` 下的空目录，只保留 `trash/` 本身。
@@ -249,20 +239,21 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 
 ## 分享规则
 
-- 索引是 `data/share.json`：`version`、`last_id`、`shares[]`；
+- 索引是 `data/oss.db` 的 `share_records` 表：`version`、`last_id`、`shares[]`；
 - 每条记录带 `share_id`（`oss-share-YYYYMMDD-N`）、随机 `token`、文件快照、`expire_time`、`max_download_count`、`download_count`、`is_valid`；
 - `expire_days=0` 表示永久；`max_downloads=0` 表示不限次数；
 - 公开链接 `http://localhost:4122/api/share/s/{token}` 不需要登录，下载一次 `download_count + 1`；
 - 过期 → `OSS-501`，次数用完 → `OSS-502`，失效/不存在 → `OSS-500`；
 - 删除分享只是置 `is_valid=false`，链接立即失效；列表只返回有效分享。
 
-## 初始化规则（对齐 FMT 开发文档第 91～94 节）
+## 初始化规则（v2：SQLite 存储）
 
-- 六个目录缺则建，已存在**不删除、不覆盖、不改名**；
-- 默认 JSON 缺则写，**已有的一定会被真正读一遍**（解析 + `version` 检查）；
-- JSON 损坏或版本不受支持时**只报告、绝不重置**——启动直接失败并打出文件路径；
-- 写入统一「唯一 `.tmp`（pid + 序号）→ 验证可解析 → 原子替换」；
-- 重复启动幂等：第二次不会改写任何已存在的文件。
+- 五个目录（`data/ log/ repository/ temp/ trash/`）缺则建，已存在**不删除、不覆盖、不改名**；不再创建 `config/` 目录；
+- `data/oss.db` 不存在时自动创建并在同一事务里建表（`CREATE TABLE IF NOT EXISTS`），写入默认 `config` 与 `server_config` 单行；
+- 数据库损坏或读取失败时**只报告、绝不重置**——启动直接失败并打出数据库路径；
+- 所有写入通过 SQLite 事务（失败回滚），读写由单连接 + 锁串行保护；
+- 重复启动幂等：第二次不会改写任何已有数据；
+- **旧 JSON 文件（`config/*.json`、`data/*.json`）不再读取、不自动迁移**；升级 v2 请使用全新的数据根，或自行清空旧目录。
 
 ## 数据一致性检查
 
@@ -305,7 +296,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
   配置与监听配置等操作；Bucket/Project 与普通文件操作默认使用当前上下文；固定使用启动时的数据根，
   不支持通过 IPC 切换 root（`hello` 返回 `root_switching_supported=false`）；
 - IPC 在数据根初始化完成后启动；同一管道名同时只允许一个服务端进程；进程退出（包括
-  `config/server.json` 中 `enabled=false`）后管道不可用；
+  `data/oss.db` 的 `server_config` 表中 `enabled=false`）后管道不可用；
 - 配置项：
   - `oss.ipc.enabled`：默认 `true`；自动化测试在 `pom.xml` 的 surefire 中设为 `false`，仅 IPC 集成测试覆盖为 `true`；
   - `oss.ipc.pipe`：未设置时读取 `OSS_PIPE`，再回退到默认管道名；
@@ -320,7 +311,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | GET | `/api/system/ping` | 公开；存活探测，`data` 返回 `"服务正常"` |
 | GET | `/api/system/status` | 数据根、目录/文件是否存在、当前配置与账号，含 `host` / `port` / `base_url` |
 | GET | `/api/system/consistency` | 只读数据一致性检查；返回异常报告，不自动修复 |
-| GET | `/api/config` | 读取 config.json |
+| GET | `/api/config` | 读取 data/oss.db 的 config 表 |
 | PUT | `/api/config/current` | 切换当前上下文 `{"bucket":"pet","project":"images"}` |
 | PUT | `/api/config/token-ttl` | 修改令牌有效期 `{"token_ttl_seconds":604800}` |
 | PUT | `/api/config/max-upload-size` | 修改普通文件 / URL 上传上限 `{"max_upload_size":"10MB"}` 或整数字节，1KB～100GB，立即生效 |
@@ -337,7 +328,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | POST | `/api/project/use/{name}` | 切换当前 Project |
 | DELETE | `/api/project/delete/{name}?force=true&time=20261213000001` | 删除项目到回收站（非空需要 force，time 必传） |
 | GET | `/api/user` | 当前账号信息（不含哈希/token） |
-| POST | `/api/user/create` | 公开；创建唯一账号 `{"username":"...","password":"..."}`；已有账号或 file.json 非空时拒绝 |
+| POST | `/api/user/create` | 公开；创建唯一账号 `{"username":"...","password":"..."}`；已有账号或 data/oss.db 的 files 表 非空时拒绝 |
 | POST / PUT | `/api/user/password` | 需要令牌；验证旧口令后修改一次；再次修改会删除账号和全部业务数据 |
 | POST | `/api/user/login` | 公开；登录 `{"username":"lazy","password":"123456"}`，返回令牌 |
 | POST | `/api/user/token/renew` | 需要令牌；口令续期并轮换令牌；过期请重新登录 |
@@ -352,11 +343,11 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | POST | `/api/big-file/init` | 初始化大文件上传会话 |
 | POST | `/api/big-file/chunk/{upload_id}/{index}` | 上传一个分片（multipart，字段 `file`） |
 | GET | `/api/big-file/status/{upload_id}` | 查询已上传/缺少的分片 |
-| POST | `/api/big-file/complete/{upload_id}` | 合并分片并写入 `data/big-file.json` |
+| POST | `/api/big-file/complete/{upload_id}` | 合并分片并写入 `data/oss.db` 的 `big_files` 表 |
 | DELETE | `/api/big-file/abort/{upload_id}?force=true&time=...` | 取消上传并清理临时会话/分片 |
 | GET | `/api/big-file/list?page=1&size=10&sort=name&search=xxx` | 当前 Bucket + Project 已完成的大文件分页列表；支持搜索、排序 |
 | GET | `/api/big-file/sessions?page=1&size=10` | 当前所有有效上传会话分页列表 |
-| GET | `/api/trash/list?page=1&size=10` | trash.json 分页列表（桶 / 项目 / 文件） |
+| GET | `/api/trash/list?page=1&size=10` | data/oss.db 的 trash_records 表 分页列表（桶 / 项目 / 文件） |
 | GET | `/api/trash/info/{trash_id}` | 回收站条目信息 |
 | POST | `/api/trash/restore/{trash_id}?force=true` | 恢复；桶/项目必须 force，同名文件覆盖 |
 | DELETE | `/api/trash/delete/{trash_id}?force=true&time=20261213000001` | 永久删除（桶 / 项目 / 文件，time 必传） |
@@ -418,8 +409,8 @@ src/main/java/org/lazy/oss/
 ├── entity/     ConfigEntity、UserEntity、FileIndex…         数据实体
 ├── exception/  BizException、GlobalExceptionHandler         jar 内异常处理
 ├── io/         文件读写
-│   ├── DataRootPaths、JsonStorage、RepositoryScanner
-│   └── repository/  ConfigRepository、UserRepository…（按实体读写 JSON）
+│   ├── DataRootPaths、SqliteDatabase、RepositoryScanner
+│   └── repository/  ConfigRepository、UserRepository…（按实体读写 SQLite data/oss.db）
 ├── ipc/        NamedPipeApi、NamedPipeServer、NamedPipeClient（Windows 命名管道）
 ├── service/    业务逻辑接口（含 ConsistencyService、IpcService）
 │   └── impl/   业务实现（*ServiceImpl）
@@ -442,9 +433,9 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 | config | jar 内部配置（OssProperties）与启动初始化 |
 | controller | Web/HTTP 服务，只做参数接收与结果返回 |
 | data | 数据传输：dto（请求）/ vo（响应），不落盘 |
-| entity | 数据实体，对应 config/ 与 data/ 下的 JSON |
+| entity | 数据实体，对应 SQLite data/oss.db 中的表 / 记录 |
 | exception | jar 内异常：错误码 + BizException + 全局异常处理 |
-| io | 专门的文件读写：JSON 原子读写、路径、目录扫描、Repository |
+| io | 存储与文件读写：SQLite（SqliteDatabase）、路径、目录扫描、Repository |
 | service | 业务逻辑（接口 + impl） |
 | util | 工具类 |
 
@@ -477,9 +468,9 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 | 配置 | 默认值 | 说明 |
 |---|---|---|
 | `oss.root` | `./` | 数据根；`start.bat` 传脚本目录 |
-| `config/server.json` | `enabled=true`、`host=localhost`、`port=4122` | HTTP 监听开关/地址/端口；启动时读取，修改后重启生效 |
-| `config/config.json` 的 `max_upload_size` | `52428800`（50 MB） | 普通文件 / URL 上传上限；通过 `PUT /api/config/max-upload-size` 修改后立即生效，范围 1KB～100GB |
-| `server.port` | 由 `config/server.json` 的 `port` 决定 | 显式设置时优先级最高；否则环境变量 `OSS_PORT` 可覆盖 `server.json` 的端口 |
+| `data/oss.db` 的 `server_config` 表 | `enabled=true`、`host=localhost`、`port=4122` | HTTP 监听开关/地址/端口；启动前读取，修改后重启生效 |
+| `data/oss.db` 的 `config` 表 `max_upload_size` | `52428800`（50 MB） | 普通文件 / URL 上传上限；通过 `PUT /api/config/max-upload-size` 修改后立即生效，范围 1KB～100GB |
+| `server.port` | 由 `data/oss.db` 的 `server_config` 表 `port` 决定 | 显式设置时优先级最高；否则环境变量 `OSS_PORT` 可覆盖 `data/oss.db 的 server_config 表` 的端口 |
 | `oss.ipc.enabled` | `true` | 是否启动本机 IPC 命名管道；仅 Windows；非 Windows 自动跳过；测试中默认关闭 |
 | `oss.ipc.pipe` | `\\.\pipe\oss-manager.control` | 命名管道路径；未设置时读取 `OSS_PIPE`，再回退默认值 |
 | `oss.ipc.max-frame-bytes` | `67108864`（64 MB） | IPC 单帧 JSON 载荷最大字节数 |
@@ -491,7 +482,7 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 .\mvnw.cmd test
 ```
 
-当前 **138 项**（29 个测试类）全部通过：JSON 原子写与版本拒绝、名称校验（路径穿越/保留名/不可见字符）、
+当前全部测试通过：SQLite 建表/读写/事务、名称校验（路径穿越/保留名/不可见字符）、
 初始化幂等（不创建固定账号/桶/项目）、单账号创建与文件数据保护、一次性改密与二次改密清空、公开重置、
 令牌签发/校验/过期/续期/TTL、
 监听地址解析与重启标记、上传大小单位解析与动态上限、文件列表搜索/排序/批量删除、

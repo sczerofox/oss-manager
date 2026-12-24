@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -54,22 +55,16 @@ class UserApiTest {
     @Test
     @Order(1)
     void createIsPublicRejectsFileDataAndOnlyOneAccountIsAllowed() throws Exception {
-        // file.json 已有记录、user.json 为空：创建必须被拒绝。
-        Files.writeString(ROOT.resolve("data/file.json"), """
-                {"version":1,"last_id":"oss-file-20261215-1","files":[
-                  {"file_id":"oss-file-20261215-1","file_name":"guard.txt",
-                   "bucket":"pet","project":"images","size":1,"md5":"x"}
-                ]}
-                """, StandardCharsets.UTF_8);
+        // files 表已有记录、账号为空：创建必须被拒绝。
+        insertGuardFile();
         HttpResponse<String> blocked = post("/api/user/create",
                 Map.of("username", "lazy", "password", "123456"), null);
         assertEquals(409, blocked.statusCode(), blocked.body());
         assertEquals("OSS-003", errorCode(blocked));
         assertFalse(userFileHasAccount(), "被拒绝时不能写入账号");
 
-        // 清空 file.json 后允许公开创建。
-        Files.writeString(ROOT.resolve("data/file.json"),
-                "{\"version\":1,\"last_id\":\"\",\"files\":[]}", StandardCharsets.UTF_8);
+        // 清空 files 表后允许公开创建。
+        TestDb.exec(ROOT, "DELETE FROM files");
         HttpResponse<String> created = post("/api/user/create",
                 Map.of("username", "lazy", "password", "123456"), null);
         assertEquals(200, created.statusCode(), created.body());
@@ -151,9 +146,16 @@ class UserApiTest {
                 json(login("recreated", "secret")).path("data").path("token").asString()).statusCode());
     }
 
-    private boolean userFileHasAccount() throws IOException {
-        String content = Files.readString(ROOT.resolve("data/user.json"), StandardCharsets.UTF_8);
-        return mapper.readTree(content).path("username").asString().length() > 0;
+    private boolean userFileHasAccount() {
+        String username = TestDb.queryString(ROOT, "SELECT username FROM user_account WHERE id = 1");
+        return username != null && !username.isEmpty();
+    }
+
+    private void insertGuardFile() {
+        TestDb.exec(ROOT, "INSERT INTO files (file_id, seq, user, bucket, project, file_name, "
+                        + "extension, file_type, size, md5, is_trash, trash_reason, deleted_at) "
+                        + "VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '')",
+                "oss-file-20261215-1", "lazy", "pet", "images", "guard.txt", ".txt", "text", 1L, "x");
     }
 
     private HttpResponse<String> login(String username, String password) throws Exception {

@@ -150,7 +150,7 @@ public class ConsistencyServiceImpl implements ConsistencyService {
                         .anyMatch(entry -> equalsIgnoreCase(entry.fileId(), record.fileId()));
                 if (!found) {
                     issues.add(fileIssue("metadata_trash_entry_missing", "file",
-                            "文件元数据标记为回收站文件，但 trash.json 中没有对应条目", record));
+                            "文件元数据标记为回收站文件，但回收站索引中没有对应条目", record));
                 }
             }
             case "bucket" -> checkTrashedByContainer(record, trash, true, issues);

@@ -25,7 +25,7 @@ public class OssManagerApplication {
 		application.setDefaultProperties(plan.defaultProperties());
 		application.run(args);
 		if (!plan.enabled()) {
-			System.out.println("HTTP 监听已关闭：config/server.json enabled=false");
+			System.out.println("HTTP 监听已关闭：data/oss.db 的 server_config.enabled=false");
 		}
 	}
 

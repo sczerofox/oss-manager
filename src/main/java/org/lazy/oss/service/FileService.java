@@ -40,7 +40,7 @@ public interface FileService {
                       String bucket, String project, String expectedMd5);
 
     /**
-     * 把合并后的大文件导入仓库；记录写入 data/big-file.json，ID 使用 oss-big-file-*。
+     * 把合并后的大文件导入仓库；记录写入 data/oss.db 的 big_files 表，ID 使用 oss-big-file-*。
      * 判重范围仍是当前 Bucket + Project 的普通文件和大文件。
      */
     FileVO importBigFile(Path source, long size, String fileName,

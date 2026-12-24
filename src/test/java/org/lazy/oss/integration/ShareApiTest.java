@@ -4,6 +4,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -130,11 +131,8 @@ class ShareApiTest {
         String token = data.path("token").asString();
         String expireTime = data.path("expire_time").asString();
 
-        Path shareFile = ROOT.resolve("data/share.json");
-        String json = Files.readString(shareFile, StandardCharsets.UTF_8);
-        json = json.replace("\"expire_time\": \"" + expireTime + "\"",
-                "\"expire_time\": \"2000-01-01T00:00:00\"");
-        Files.writeString(shareFile, json, StandardCharsets.UTF_8);
+        TestDb.exec(ROOT, "UPDATE share_records SET expire_time = ? WHERE token = ?",
+                "2000-01-01T00:00:00", token);
 
         HttpResponse<String> response = send("GET", "/api/share/s/" + token);
         assertEquals(410, response.statusCode());

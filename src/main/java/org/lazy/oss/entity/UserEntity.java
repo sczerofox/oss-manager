@@ -3,7 +3,7 @@ package org.lazy.oss.entity;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
- * data/user.json：单用户文件，字段平铺在根上（与 FMT 第 18 节一致）。
+ * data/oss.db 的 user_account 表：单用户文件，字段平铺在根上（与 FMT 第 18 节一致）。
  * 口令只存 PBKDF2 摘要；token 预留给后续 HTTP 认证。
  */
 @JsonIgnoreProperties(ignoreUnknown = true)

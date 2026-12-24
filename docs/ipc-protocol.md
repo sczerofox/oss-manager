@@ -9,7 +9,7 @@ CLI 只通过 Windows 命名管道调用服务，**不经过 HTTP**。HTTP API �
 
 > 服务端版本：1.0.0；协议版本：2。  
 > 默认没有账号、Bucket 或 Project；首次使用先执行 `user create`（或 HTTP `POST /api/user/create`），
-> 创建后再 `user login`。当前数据上下文由 `config.json` 保存。
+> 创建后再 `user login`。当前数据上下文由 `data/oss.db` 的 `config` 表 保存。
 > 默认管道：`\\.\pipe\oss-manager.control`。默认 HTTP 端口：`4122`。
 
 ## 1. 职责与边界
@@ -20,7 +20,7 @@ CLI 只通过 Windows 命名管道调用服务，**不经过 HTTP**。HTTP API �
 - 服务启动时读取固定数据根（`--oss.root=` 或 `start.bat` 脚本目录），之后**不会通过 IPC 切换数据根**。
 - 服务通过本机 IPC 命名管道暴露第 5 节定义的操作；这些操作与 HTTP 共用同一组业务服务、同一个数据根和同一个当前上下文。
 - IPC 只监听本机管道。公开 op 为 `hello`、`system.ping`、`user.check`、`user.login`、`user.create`、`user.reset`、`user.delete`、`share.download`；其余 op 必须在请求顶层携带有效访问令牌；令牌与 HTTP 的 `X-OSS-Token` 是同一个访问令牌。
-- 协议不负责 HTTP 服务的启停；`config.server.set` 只修改 `config/server.json` 并返回 `restart_required`。
+- 协议不负责 HTTP 服务的启停；`config.server.set` 只修改 `data/oss.db` 的 `server_config` 表并返回 `restart_required`。
 
 ### 1.2 CLI 项目
 
@@ -139,7 +139,7 @@ oss-manager-cli.exe                          # 进入交互式命令行
 | 命令 | IPC 参数 | 说明 |
 |---|---|---|
 | `user check` | 无 | 未认证；检测用户信息，返回 `{normal, username, message}`；正常消息为 `用户信息是否正常: 正常，用户名: <username>` |
-| `user create <username>` | `username`、`password` | 未认证；创建唯一账号。已有账号或 `data/file.json` 有记录时返回 `OSS-003`；创建后清空当前 Bucket/Project |
+| `user create <username>` | `username`、`password` | 未认证；创建唯一账号。已有账号或 `data/oss.db` 的 `files` 表有记录时返回 `OSS-003`；创建后清空当前 Bucket/Project |
 | `user get` | 无 | 当前用户信息（不含口令摘要和 token） |
 | `user update password [username]` | `username`、`old_password`、`new_password` | 修改口令；必须验证旧口令。第一次成功后旧口令失效；第二次修改会删除账号和全部业务数据 |
 | `user login [username]` | `username`、`password` | 登录并取得访问 token；用户名省略时交互式询问，口令始终隐藏输入 |
@@ -148,15 +148,15 @@ oss-manager-cli.exe                          # 进入交互式命令行
 
 服务端账号规则：
 
-- 系统默认无账号；`user create` 只在 `data/user.json` 没有账号且 `data/file.json` 没有文件记录时成功；
+- 系统默认无账号；`user create` 只在 `data/oss.db` 的 `user_account` 表 没有账号且 `data/oss.db` 的 `files` 表 没有文件记录时成功；
 - `user.check` 不需要 token；返回 `{normal, username, message, password_changed}`；无账号时返回 `normal=false`、`message=用户信息是否正常: 异常，未创建用户`，信息不完整或读取失败时 `normal=false` 并返回对应提示；
-- 创建成功后 `user.json` 有一个账号，`config.json` 的 `current_user` 为该账号，当前 Bucket/Project 为空；
+- 创建成功后 `data/oss.db` 的 `user_account` 表有一个账号，`data/oss.db` 的 `config` 表 `current_user` 为该账号，当前 Bucket/Project 为空；
 - 用户名使用 ASCII 字母、数字、`_`、`.`、`-`，最长 32 字节；口令不能为空；
 - 登录成功会更新最后登录时间。
 - 当前 token 未过期时再次登录可复用当前 token；token 缺失或已过期时签发新 token。
 - `user.token.renew` 总是轮换 token。
-- 令牌有效期来自 `config.json` 的 `token_ttl_seconds`（默认 7 天）。
-- `user.update`（别名 `user.password`）需要有效令牌，并校验 `username` + 旧口令；第二次改密会在验证旧口令后删除 `config/ data/ repository/ temp/ trash/` 并重建空骨架，`log/` 保留。
+- 令牌有效期来自 `data/oss.db` 的 `config` 表 `token_ttl_seconds`（默认 7 天）。
+- `user.update`（别名 `user.password`）需要有效令牌，并校验 `username` + 旧口令；第二次改密会在验证旧口令后删除 `data/ repository/ temp/ trash/` 并重建空骨架，`log/` 保留。
 - `user.update` 返回 `{username,password_changed,data_deleted,message}`：第一次 `password_changed=true`，第二次 `data_deleted=true`；
 - `user.reset`（别名 `user.delete`）不需要 token，返回 `{username,deleted,message}`；成功消息为 `删除用户成功，使用user create <username> 或者http创建用户`。
 
@@ -208,11 +208,11 @@ file delete-batch <identifier>... [--yes]
   - 本机路径由**服务端**读取；客户端和服务端在同一台机器上是前提。
   - `name` 省略时，本机文件使用源文件名；URL 上传由服务端从 URL 推断文件名。
   - 目标 Bucket 和 Project 固定取服务端当前上下文；不能通过命令参数或 IPC 字段覆盖。
-  - 大小上限取 `config.json` 的 `max_upload_size`（默认 50 MB）；URL 上传同样受此限制。
+  - 大小上限取 `data/oss.db` 的 `config` 表 `max_upload_size`（默认 50 MB）；URL 上传同样受此限制。
 - `file upload-url <url> [name]`：显式走 URL 上传，参数映射为 `url`、`name`。
 - `file upload-big <local-path> [name] [--md5 <hex>]`：
   - 映射 `file.upload_big`，服务端读取本地文件并按大文件上限（默认 8 GB）直接导入。
-  - 完成后文件名生成 `oss-big-file-YYYYMMDD-N`，记录写入 `data/big-file.json`。
+  - 完成后文件名生成 `oss-big-file-YYYYMMDD-N`，记录写入 `data/oss.db` 的 `big_files` 表。
   - 这是**单次服务端导入**，没有进度、分片和续传；大文件需要进度或可恢复时应使用 `upload start`。
 - 去重规则（当前 Bucket + Project 内）：
   - 内容相同（不论名字是否相同）：`OSS-304`。
@@ -224,7 +224,7 @@ file delete-batch <identifier>... [--yes]
 
 - `file list`：
   - 默认查普通文件（`file.list`）；`--big` 查已完成的大文件（`file.list_big`）。
-  - 只查当前 Bucket + Project；`file.list` 不返回 `data/big-file.json` 中的大文件，反之亦然。
+  - 只查当前 Bucket + Project；`file.list` 不返回 `data/oss.db` 的 `big_files` 表中的大文件，反之亦然。
   - `--sort name|size|id`，默认 `name`：name 按 ASCII 不区分大小写升序；size 降序；id 按日期前缀及序号比较。
   - `--search <text>`：对文件名和 `file_id` 做 ASCII 不区分大小写子串匹配。
   - `--page` 从 1 开始；`--page-size` 默认 10、最大 1000；执行顺序为过滤 → 排序 → 分页，超出末页返回空页。
@@ -264,7 +264,7 @@ upload wait <upload_id>
    - 调用 `bigfile.init`，参数：`file_name`、`size`、可选 `chunk_size`、可选 `md5`。
    - 服务端返回 `BigFileStatusVO`，含 `upload_id`、`chunk_size`、`total_chunks`、`missing` 等。
    - CLI 依次读取 `missing` 中的分片，用 `bigfile.upload_chunk` 发送；`index` 从 0 开始，`data_base64` 为标准 Base64。
-   - 所有分片上传完成后调用 `bigfile.complete`，成功返回 `BigFileCompleteVO`；完成后的文件记录在 `data/big-file.json`，`file_id` 为 `oss-big-file-YYYYMMDD-N`。
+   - 所有分片上传完成后调用 `bigfile.complete`，成功返回 `BigFileCompleteVO`；完成后的文件记录在 `data/oss.db` 的 `big_files` 表，`file_id` 为 `oss-big-file-YYYYMMDD-N`。
    - `--wait` 表示前台等待并显示进度，仍然由同一进程负责发送分片和完成；不是服务端后台任务。
 2. `upload status`：调用 `bigfile.status`，显示已收分片、缺失分片、字节数、过期时间等。
 3. `upload resume`：
@@ -283,7 +283,7 @@ upload wait <upload_id>
 - 协议 **没有 pause/resume 状态 op**；暂停可通过停止发送实现，之后用 `upload status` + 补发缺失分片继续。CLI 可以在本地实现“暂停显示”，但不应假设服务端有暂停状态。
 - 分片传输通过 `data_base64` 嵌入 JSON 帧，单帧上限 64 MiB；10 MiB 分片编码后约 13.98 MiB，仍在上限内。
 - `bigfile.init` 的目标始终是当前 Bucket + Project；不自动创建 Project，也不接受 args 指定目标。
-- 上传完成后会话记录从 `data/big-file.json` 之外的临时目录清理；`data/big-file.json` 只保存已完成大文件索引，不保存进行中的会话。
+- 上传完成后会话记录从 `data/oss.db` 的 `big_files` 表 之外的临时目录清理；`data/oss.db` 的 `big_files` 表只保存已完成大文件索引，不保存进行中的会话。
 
 ### 4.5 trash
 
@@ -341,13 +341,13 @@ config set server_port <port>
 ```
 
 - `config list`：先调用 `config.get`，再调用 `config.server.get`，分两段展示。
-  - `config.json` 字段：`version`、`current_user`、`current_bucket`、`current_project`、`max_upload_size`、`max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user`、`size_unit`、`language`、`token_ttl_seconds`。
+  - `data/oss.db` 的 `config` 表字段：`version`、`current_user`、`current_bucket`、`current_project`、`max_upload_size`、`max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user`、`size_unit`、`language`、`token_ttl_seconds`。
   - 默认值：普通上传上限 50 MB、大文件上限 8 GB、分片 8 MB、会话 24 小时、最多 4 个活动会话、token 7 天。
-  - `config/server.json` 字段：`enabled`、`host`、`port`、`restart_required`。
+  - `data/oss.db` 的 `server_config` 表字段：`enabled`、`host`、`port`、`restart_required`。
 - `config set max_upload_size <size>`：接受纯字节整数或 `KB`/`MB`/`GB` 字符串（1 KB = 1024 字节，忽略大小写和空格），范围 1 KB～100 GB；立即影响普通上传和 URL 上传。
 - `config set token_ttl <duration>`：CLI 接受 `7d`、`12h`、`3600` 等写法并转换为**秒**发送；服务端要求大于 0。只影响后续签发，不会使已签发 token 立即过期。
 - `config set server_enabled|server_host|server_port <value>`：调用 `config.server.set`，至少一个字段；服务端校验 host 和端口（1～65535）。实际监听配置在服务启动时读取，因此响应中的 `restart_required=true` 表示需要重启服务。
-- 下列字段目前只能直接编辑 `config/config.json`，协议没有对应设置 op：`max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user`。
+- 下列字段目前只能直接编辑 `data/oss.db` 的 `config` 表，协议没有对应设置 op：`max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user`。
 - 协议还提供 `config.set_current`（`bucket`、`project` 可选）和 `config.set_token_ttl` 等操作，供客户端直接调用；CLI 的日常切换建议使用 `bucket use` / `project use`。
 - `config.get` 不返回账号 token；token 只能通过 `user.login` / `user.token.renew` 获取。
 
@@ -464,7 +464,7 @@ system consistency
 | `system.status` | 无 | 与 HTTP 状态对象相同 |
 | `system.consistency` | 无 | 只读一致性报告 |
 | `user.check` | 无 | `{normal, username, message, password_changed}`；公开；检测账号是否存在且信息完整 |
-| `user.create` | `username`、`password` | `UserVO`；公开；仅当无账号且 `file.json` 无记录时成功 |
+| `user.create` | `username`、`password` | `UserVO`；公开；仅当无账号且 `data/oss.db` 的 `files` 表无记录时成功 |
 | `user.login` | `username`、`password` | `LoginVO`，含 `token`、`token_issued_at`、`token_expires_at` |
 | `user.profile` | 无 | 当前用户信息（不含口令摘要和 token） |
 | `user.update` / `user.password` | `username`、`old_password`、`new_password` | `{username,password_changed,data_deleted,message}`；第二次改密删除全部数据 |
@@ -548,7 +548,7 @@ system consistency
 - `bigfile.init` 的目标固定为当前上下文；`chunk_size` 省略时取服务端默认 8 MiB，最大 10 MiB。
 - `index` 从 0 开始；分片大小必须等于会话的 `chunk_size`（最后一片除外）。
 - `data_base64` 为标准 Base64；解码后字节数不匹配返回 `OSS-602`。
-- 会话和分片保存在 `temp/big-file/<upload_id>/`；完成/取消/过期后清理。完成后的文件记录写入 `data/big-file.json`。
+- 会话和分片保存在 `temp/big-file/<upload_id>/`；完成/取消/过期后清理。完成后的文件记录写入 `data/oss.db` 的 `big_files` 表。
 - `bigfile.complete` 校验完整性并生成大文件 ID；CLI 必须在所有分片到齐后显式调用。
 - `bigfile.abort` 必须 `force=true`。
 - 没有 pause/resume op；暂停后继续上传本质上是重发 `missing` 分片。
@@ -652,15 +652,10 @@ system consistency
 <数据根>/
 ├── oss-manager-x.x.x.jar       # 核心服务 jar（x.x.x 为版本号，由 CLI 扫描同目录发现）
 ├── start.bat
-├── config/
-│   ├── config.json       当前用户 / Bucket / Project / 上传上限 / token TTL
-│   └── server.json       HTTP 开关、监听地址与端口
 ├── data/
-│   ├── user.json         唯一账号、口令摘要、token 及有效期
-│   ├── file.json         普通文件索引（含回收站标记）
-│   ├── big-file.json     已完成大文件索引（oss-big-file-*）
-│   ├── share.json        分享索引
-│   └── trash.json        回收站索引
+│   ├── oss.db                 # SQLite：config / server_config / user_account / files /
+│   │                          #   big_files / share_records / trash_records / big_file_sessions
+│   └── ...（v2 不再使用 user.json / file.json 等 JSON 文件）
 ├── log/
 │   ├── oss.log           全部日志
 │   ├── web.log           网络访问日志
@@ -668,14 +663,14 @@ system consistency
 ├── repository/
 │   └── <bucket>/<project>/<filename>
 ├── temp/
-│   └── big-file/<upload_id>/   进行中的大文件会话与分片
+│   └── big-file/<upload_id>/   进行中的大文件分片（会话元数据在 big_file_sessions 表）
 └── trash/                回收站实际数据
 ```
 
-- 数据根由 `--oss.root=` 指定；`start.bat` 传入脚本所在目录。首次启动只创建七个 JSON 和目录，不创建账号、Bucket 或 Project。
-- 普通文件和大文件分开索引：`file.json` 与 `big-file.json`；二者共用同一个 Bucket/Project 上下文。
-- 回收站记录在 `trash.json`，分享记录在 `share.json`。
-- `big-file.json` 只保存已完成大文件；进行中的大文件会话题在 `temp/big-file/`。
+- 数据根由 `--oss.root=` 指定；`start.bat` 传入脚本所在目录。首次启动创建目录与 `data/oss.db`（建表 + 默认配置），不创建账号、Bucket 或 Project。升级 v2 后旧 JSON 文件不再读取或迁移。
+- 普通文件和大文件分开索引：`data/oss.db` 的 `files` 表与 `data/oss.db` 的 `big_files` 表；二者共用同一个 Bucket/Project 上下文。
+- 回收站记录在 `data/oss.db` 的 `trash_records` 表，分享记录在 `data/oss.db` 的 `share_records` 表。
+- `big_files` 表只保存已完成大文件；进行中的会话保存在 `big_file_sessions` 表，分片目录在 `temp/big-file/<upload_id>/chunks/`。
 - `log/oss.log`、`log/web.log` 超过 3 MB 只保留最新 20 行；`log/error.log` 单个 10 MB 轮转、保留 7 天。
 - 数据根变更必须重启服务并修改启动参数，不能通过 IPC 动态切换。
 
@@ -683,14 +678,14 @@ system consistency
 
 | 对象 | 格式 | 存放 |
 |---|---|---|
-| 用户 | `u-` + 8 位十六进制 | `data/user.json` |
-| 普通文件 | `oss-file-YYYYMMDD-N` | `data/file.json` |
-| 大文件 | `oss-big-file-YYYYMMDD-N` | `data/big-file.json` |
-| 回收站条目 | `oss-trash-YYYYMMDD-N` | `data/trash.json` |
-| 分享 | `oss-share-YYYYMMDD-N` | `data/share.json` |
+| 用户 | `u-` + 8 位十六进制 | `data/oss.db` 的 `user_account` 表 |
+| 普通文件 | `oss-file-YYYYMMDD-N` | `data/oss.db` 的 `files` 表 |
+| 大文件 | `oss-big-file-YYYYMMDD-N` | `data/oss.db` 的 `big_files` 表 |
+| 回收站条目 | `oss-trash-YYYYMMDD-N` | `data/oss.db` 的 `trash_records` 表 |
+| 分享 | `oss-share-YYYYMMDD-N` | `data/oss.db` 的 `share_records` 表 |
 | 上传会话 | `upload_id` | `temp/big-file/<upload_id>/` |
 
-普通文件的列表只从 `file.json` 读取，大文件列表只从 `big-file.json` 读取；`file.get` / `file.download` / `file.delete` 在当前 Context 中同时解析两类活动文件。
+普通文件的列表只从 `data/oss.db` 的 `files` 表 读取，大文件列表只从 `data/oss.db` 的 `big_files` 表 读取；`file.get` / `file.download` / `file.delete` 在当前 Context 中同时解析两类活动文件。
 
 ## 8. 与 FMT 的差异（不要照搬 fmt-cmd.md）
 
@@ -701,22 +696,22 @@ system consistency
 | 账号管理 | `user create`、`update password`、`delete` | 单账号；支持未认证 `user check` 检测、`user create` 创建、一次性改密 `user update password`、未认证 `user reset`/`user delete`（CLI 二次确认）；不提供多用户/角色/权限 |
 | 可执行形态 | `fmt.exe` 同时是 CLI 和服务，支持 `service install` | Java 服务 jar + 独立 CLI；`service` 命令由 CLI 项目自行决定，IPC 不提供 service op |
 | 传输入口 | CLI 通过 `fmt.control`，HTTP 另有路由 | CLI 只走 `oss-manager.control`；HTTP 对浏览器/curl 保留，CLI 不需要 HTTP |
-| 数据文件 | `file.json`、`share.json`、旧 `trash.json` 兼容 | `file.json` 与 `big-file.json` 分开；`trash.json` 为有效索引 |
+| 数据文件 | `data/oss.db` 的 `files` 表、`data/oss.db` 的 `share_records` 表、旧 `data/oss.db` 的 `trash_records` 表 兼容 | `data/oss.db` 的 `files` 表与 `data/oss.db` 的 `big_files` 表 分开；`data/oss.db` 的 `trash_records` 表 为有效索引 |
 | 文件 ID | `fmt-YYYYMMDD-N` | `oss-file-YYYYMMDD-N`；大文件 `oss-big-file-YYYYMMDD-N` |
 | `file get` 范围 | 文件 ID 可全局查（含回收站中） | **只查当前 Bucket + Project 的活动文件**；先 file_id 后文件名 |
 | `file list` | 支持按 project/bucket 显示 | 只列当前 Bucket + Project；默认普通文件，`--big` 列大文件 |
 | 上传大小 | `file upload` 受 max_upload_size，超过转分片上传 | 相同边界；`file upload-big` 为直接大文件导入；分片由 `upload start` 驱动 |
 | 大文件暂停/恢复 | `upload pause` / `resume` 是服务端状态操作 | **无 pause/resume op**；客户端停止发送，之后按 `missing` 重传分片 |
 | 上传列表 | `upload list` 合并历史、可 `--all` | `upload list` 只列活动会话（`bigfile.sessions`）；已完成大文件看 `file list --big` |
-| 分片会话 | `temp/upload-sessions/<id>/session.json`，完成后保留 session | `temp/big-file/<upload_id>/`，完成后 `data/big-file.json` 记录，不共用一个数据文件 |
+| 分片会话 | `temp/upload-sessions/<id>/session.json`，完成后保留 session | `temp/big-file/<upload_id>/`，完成后 `data/oss.db` 的 `big_files` 表 记录，不共用一个数据文件 |
 | 同名上传冲突 | 部分场景自动改名（如大文件上传） | 当前普通上传不自动改名：同内容 `OSS-304`，同名不同内容 `OSS-105` |
 | 分享默认 | 20 次、7 天 | **0 次表示不限**、7 天；`--max-downloads 0` 为不限 |
 | 分享链接 | `/api/share/download/<文件名>` 等 | `/api/share/s/<token>` |
 | 分享列表过滤 | 可按文件过滤 | `share.list` 无文件过滤参数；只过滤已撤销记录 |
 | HTTP 认证 | `X-FMT-Token` 或 `Authorization: Bearer` | 只认 `X-OSS-Token`；公开接口仅 `POST /api/user/login`、`POST /api/user/create`（别名 `/add`）、`GET /api/system/ping`、`GET /api/share/s/{token}`；创建账号未认证，修改口令需有效 token；`user.token.renew` 需有效 token |
-| HTTP token 的 CLI 获取 | `config list --show-token` 或读 user.json | 通过 `user.login` / `user.token.renew` 返回；`config.get` 不返回 token；同一个 token 也用于 IPC |
+| HTTP token 的 CLI 获取 | `config list --show-token` 或读 data/oss.db 的 user_account 表 | 通过 `user.login` / `user.token.renew` 返回；`config.get` 不返回 token；同一个 token 也用于 IPC |
 | 服务配置修改 | `config set server_*` 自动重启服务 | `config.server.set` 只返回 `restart_required=true`；重启由 CLI/部署侧负责 |
-| 可动态修改的配置 | 较多 | `max_upload_size`、`token_ttl_seconds`、server enabled/host/port；其余大文件参数只能编辑 config.json |
+| 可动态修改的配置 | 较多 | `max_upload_size`、`token_ttl_seconds`、server enabled/host/port；其余大文件参数只能编辑 data/oss.db 的 config 表 |
 | 错误码 | `FMT-xxx` | `OSS-xxx`，见第 6 节 |
 | 回收站恢复 | 桶/Project 合并/冲突列出 | 桶/Project 必须 force，合并覆盖同名文件；文件恢复不覆盖，冲突 `OSS-401` |
 | 删除确认 | CLI 确认 + 服务端 force 独立校验 | 多数操作如此；**`file.delete` 在服务端没有 force 参数**，由 CLI 负责确认 |
@@ -734,7 +729,7 @@ FMT 文档中的构建、测试、HTTP 路由、服务安装、日志清理、FT
 - 大文件分片传输使用 Base64 JSON 帧，不是流式二进制管道；10 MiB 分片以上不可用（最大分片 10 MiB）。
 - `service`、`log`、`help`、`version`、`exit` 不属于 IPC 协议；由 CLI 项目自行实现。
 - 单账号模型不支持多用户、角色或权限；支持创建、一次性改密和重置，不提供 HTTP 重置接口。
-- `max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user` 只能修改 `config/config.json`。
+- `max_large_upload_size`、`upload_chunk_size`、`upload_session_ttl_seconds`、`upload_max_active_per_user` 只能修改 `data/oss.db` 的 `config` 表。
 - `file.delete` / `file.delete_batch` 的服务端实现不校验 force；如 CLI 跳过确认，服务端无法阻止。
 - `OSS-604` 目前存在“无当前用户/上传会话过多”两个含义重叠。
 - 文件链接由服务端按本机 HTTP 配置生成，文件名原样拼接、不做百分号编码；HTTP 客户端需自行处理 URL 编码。

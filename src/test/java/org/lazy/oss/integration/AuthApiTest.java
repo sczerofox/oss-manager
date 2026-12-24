@@ -2,6 +2,7 @@ package org.lazy.oss.integration;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.lazy.oss.TestDb;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -146,11 +147,8 @@ class AuthApiTest {
         assertEquals(401, send("GET", "/api/user", null, token).statusCode());
         assertEquals(200, send("GET", "/api/user", null, rotatedToken).statusCode());
 
-        Path userFile = ROOT.resolve("data/user.json");
-        String content = Files.readString(userFile, StandardCharsets.UTF_8);
-        content = content.replaceFirst("\"token_expires_at\"\\s*:\\s*\"[^\"]*\"",
-                "\"token_expires_at\": \"2000-01-01T00:00:00\"");
-        Files.writeString(userFile, content, StandardCharsets.UTF_8);
+        TestDb.exec(ROOT, "UPDATE user_account SET token_expires_at = ? WHERE id = 1",
+                "2000-01-01T00:00:00");
 
         HttpResponse<String> expired = send("GET", "/api/user", null, rotatedToken);
         assertEquals(401, expired.statusCode(), expired.body());

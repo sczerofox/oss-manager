@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 服务状态汇总：把数据根、目录、JSON 文件、配置与账号拼成一个 VO。 */
+/** 服务状态汇总：把数据根、目录、SQLite 数据库文件、配置与账号拼成一个 VO。 */
 @Service
 public class SystemServiceImpl implements SystemService {
 
@@ -47,11 +47,7 @@ public class SystemServiceImpl implements SystemService {
         }
 
         Map<String, SystemStatusVO.FileInfo> files = new LinkedHashMap<>();
-        for (Path file : new Path[]{paths.configFile(), paths.serverFile(), paths.userFile(),
-                paths.fileIndexFile(), paths.shareIndexFile(), paths.trashIndexFile(),
-                paths.bigFileIndexFile()}) {
-            files.put(relative(file), fileInfo(file));
-        }
+        files.put(relative(paths.databaseFile()), fileInfo(paths.databaseFile()));
 
         ConfigEntity config = configRepository.load();
         UserEntity user = userRepository.load();

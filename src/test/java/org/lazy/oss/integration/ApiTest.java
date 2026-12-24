@@ -64,11 +64,11 @@ class ApiTest {
         assertEquals(port, data.path("port").asInt());
         assertEquals("http://localhost:" + port, data.path("base_url").asString());
 
-        for (String dir : new String[]{"config", "data", "log", "repository", "temp", "trash"}) {
+        for (String dir : new String[]{"data", "log", "repository", "temp", "trash"}) {
             assertTrue(data.path("directories").path(dir).asBoolean(), "缺少目录：" + dir);
         }
-        assertTrue(data.path("files").path("data/user.json").path("exists").asBoolean());
-        assertTrue(data.path("files").path("config/config.json").path("exists").asBoolean());
+        assertFalse(data.path("directories").has("config"), "v2 不应再有 config 目录");
+        assertTrue(data.path("files").path("data/oss.db").path("exists").asBoolean());
 
         assertEquals("lazy", data.path("config").path("current_user").asString());
         assertEquals("pet", data.path("config").path("current_bucket").asString());

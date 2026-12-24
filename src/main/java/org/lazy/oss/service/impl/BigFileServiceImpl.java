@@ -46,8 +46,8 @@ import java.util.stream.Stream;
 /**
  * 大文件分片上传。
  *
- * <p>上传会话保存在 temp/big-file/&lt;upload_id&gt;/session.json，分片在同目录的 chunks/；
- * 完成后的文件元数据写入 data/big-file.json（与普通文件的 data/file.json 分开），
+ * <p>上传会话保存在 data/oss.db 的 big_file_sessions 表，分片在同目录的 chunks/；
+ * 完成后的文件元数据写入 data/oss.db 的 big_files 表（与普通文件的 data/oss.db 的 files 表 分开），
  * file_id 使用 oss-big-file-YYYYMMDD-N。完成、取消或过期后删除会话目录，
  * 并删除已经变空的 temp/big-file/ 父目录。</p>
  */
