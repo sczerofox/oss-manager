@@ -34,14 +34,14 @@ D:\apache-maven-3.8.4\bin\mvn.cmd -f sdk\pom.xml install
 <dependency>
     <groupId>org.lazy</groupId>
     <artifactId>oss-spring-boot-starter</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'org.lazy:oss-spring-boot-starter:1.0.0'
+implementation 'org.lazy:oss-spring-boot-starter:2.0.0'
 ```
 
 Spring Boot 应用通常已经有 Web 依赖；如果要使用自带的 Actuator 健康检查，还需要 `spring-boot-starter-actuator`。`oss-client-core` 通过传递依赖引入 `net.java.dev.jna:jna:5.17.0`；管道模式依赖它，使用 Maven/Gradle 时不需要手工加。
@@ -291,4 +291,4 @@ public class DocumentController {
 2. `config.server.set` 修改监听地址/端口后返回 `restartRequired=true`，需要重启服务端。
 3. 大文件自动分片默认 8 MiB，最大 10 MiB；服务端默认大文件上限 8 GiB。详见 [oss-java.md](oss-java.md)。
 4. 若服务端启用了认证，不要把 token、密码写进日志或前端响应。
-5. 本 SDK 构建依赖 `org.lazy:oss-client-core:1.0.0`；单独发布 starter 时也要同时发布 core 和它依赖的 JNA。
+5. 本 SDK 构建依赖 `org.lazy:oss-client-core:2.0.0`；单独发布 starter 时也要同时发布 core 和它依赖的 JNA。

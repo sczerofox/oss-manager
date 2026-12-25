@@ -2,7 +2,7 @@
 
 `oss-spring-boot-starter` 把 oss-manager 的 Java SDK 封装成 Spring Boot 自动配置：引入依赖并写好 `oss.*` 配置后，业务代码直接注入 `OssClient` 即可使用，不需要手工创建客户端、拼接 URL 或处理 token 头。
 
-> 适用版本：SDK `org.lazy:oss-spring-boot-starter:1.0.0`（基于 Spring Boot 3.3.5 / Java 17 构建）。需要服务端 oss-manager 已启动并可访问（默认 `http://localhost:4122`）。
+> 适用版本：SDK `org.lazy:oss-spring-boot-starter:2.0.0`（基于 Spring Boot 3.3.5 / Java 17 构建）。需要服务端 oss-manager 已启动并可访问（默认 `http://localhost:4122`）。
 
 ---
 
@@ -33,8 +33,8 @@ mvnw.cmd -f sdk\pom.xml clean install
 
 | 模块 | groupId:artifactId:version | 说明 |
 |---|---|---|
-| 核心客户端 | `org.lazy:oss-client-core:1.0.0` | HTTP / Windows 命名管道传输、模型、结果类型 |
-| Spring Boot Starter | `org.lazy:oss-spring-boot-starter:1.0.0` | 自动配置、属性绑定、异常处理、健康检查 |
+| 核心客户端 | `org.lazy:oss-client-core:2.0.0` | HTTP / Windows 命名管道传输、模型、结果类型 |
+| Spring Boot Starter | `org.lazy:oss-spring-boot-starter:2.0.0` | 自动配置、属性绑定、异常处理、健康检查 |
 
 > 若公司使用私服，把 `sdk/pom.xml` 下的两个产物 `deploy` 到私服即可，业务项目依赖坐标不变。
 
@@ -46,14 +46,14 @@ Maven：
 <dependency>
     <groupId>org.lazy</groupId>
     <artifactId>oss-spring-boot-starter</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'org.lazy:oss-spring-boot-starter:1.0.0'
+implementation 'org.lazy:oss-spring-boot-starter:2.0.0'
 ```
 
 按需补充的依赖：
@@ -434,7 +434,7 @@ oss:
 4. **并发多桶 / 多项目**
    oss-manager 是单账号模型，当前 Bucket / Project 是服务端全局状态。同一个应用进程应固定一个 `bucket` + `project`，不要靠频繁手工 `useBucket` / `useProject` 在并发请求里切换，否则会互相覆盖上下文。
 5. **URL 上传想指定扩展名**
-   服务端 `POST /api/file/upload-url` 已支持可选 `extension` 字段；SDK 1.0.0 的 `uploadUrl(url, fileName)` 暂未单独暴露该字段，调用 SDK 时可直接把后缀写进 `fileName`（如 `"我的世界壁纸.webp"`），或改用 HTTP 接口传 `{"url": "...", "file_name": "我的世界壁纸", "extension": "webp"}`。
+   服务端 `POST /api/file/upload-url` 已支持可选 `extension` 字段；SDK 2.0.0 的 `uploadUrl(url, fileName)` 暂未单独暴露该字段，调用 SDK 时可直接把后缀写进 `fileName`（如 `"我的世界壁纸.webp"`），或改用 HTTP 接口传 `{"url": "...", "file_name": "我的世界壁纸", "extension": "webp"}`。
 6. **本地文件夹批量上传**
    服务端没有“扫描客户端文件夹”的接口。前端选择本地文件夹后，先保持用户当前 Bucket / Project 并让其手动输入口令，调用 `POST /api/user/verify-password`（SDK：`oss.verifyPassword(password)`）校验；通过后对文件夹里的每个文件调用普通上传（SDK：`oss.upload(path)`，目标固定当前桶 + 当前项目，不保留子目录结构），逐项汇总 `OSS-105` / `OSS-304` 等失败原因。
 7. **普通上传超过大小限制**
@@ -450,7 +450,7 @@ oss:
 
 ## 10. 最小接入检查清单
 
-- [ ] 已执行 `mvn -f sdk/pom.xml install` 并添加 `org.lazy:oss-spring-boot-starter:1.0.0` 依赖
+- [ ] 已执行 `mvn -f sdk/pom.xml install` 并添加 `org.lazy:oss-spring-boot-starter:2.0.0` 依赖
 - [ ] `application.yml` 配置了 `oss.transport`、`oss.base-url`、账号或 token、`oss.bucket`、`oss.project`
 - [ ] 服务端已有对应账号、Bucket、Project
 - [ ] 业务代码注入 `OssClient`，调用使用 `OssResult` 或 `.orThrow()` 处理错误

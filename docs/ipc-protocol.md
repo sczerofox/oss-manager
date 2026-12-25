@@ -7,7 +7,7 @@
 
 CLI 只通过 Windows 命名管道调用服务，**不经过 HTTP**。HTTP API 和认证规则仍然存在，但服务于浏览器、curl、Postman 等其他调用方。本文档中的命令和协议以当前 `oss-manager` 服务端实现为准；与 FMT 不同的地方在第 8 节集中列出。
 
-> 服务端版本：1.0.0；协议版本：2。  
+> 服务端版本：2.0.0；协议版本：2。  
 > 默认没有账号、Bucket 或 Project；首次使用先执行 `user create`（或 HTTP `POST /api/user/create`），
 > 创建后再 `user login`。当前数据上下文由 `data/oss.db` 的 `config` 表 保存。
 > 默认管道：`\\.\pipe\oss-manager.control`。默认 HTTP 端口：`4122`。
@@ -582,7 +582,7 @@ system link-consistency repair <password>
   "data": {
     "protocol_version": 2,
     "service": "oss-manager",
-    "service_version": "1.0.0",
+    "service_version": "2.0.0",
     "root": "D:\\Data\\Temp\\CPPLangProjectTest\\oss",
     "pipe": "\\\\.\\pipe\\oss-manager.control",
     "pid": 1234,
