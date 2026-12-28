@@ -30,6 +30,7 @@ public final class HttpTransport implements Transport {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private final OssClientConfig config;
     private final HttpClient client;
+    private final ThreadLocal<String> projectOverride = new ThreadLocal<>();
 
     public HttpTransport(OssClientConfig config) {
         this.config = config;
@@ -46,6 +47,15 @@ public final class HttpTransport implements Transport {
 
     @Override
     public OssResult<Object> execute(String op, Map<String, Object> args, String token) {
+        return execute(op, args, token, null);
+    }
+
+    @Override
+    public OssResult<Object> execute(String op, Map<String, Object> args, String token, String project) {
+        return withProject(project, () -> executeRaw(op, args, token));
+    }
+
+    private OssResult<Object> executeRaw(String op, Map<String, Object> args, String token) {
         try {
             return switch (op) {
                 case "system.ping" -> json("GET", "/api/system/ping", null, null, token, config.requestTimeout());
@@ -210,7 +220,8 @@ public final class HttpTransport implements Transport {
                 query.put("name", effectiveName);
             }
             Multipart multipart = multipart("file", content, "upload.bin", "application/octet-stream");
-            HttpRequest.Builder builder = base("/api/file/upload" + queryString(query))
+            HttpRequest.Builder builder = applyContextHeaders(
+                    base("/api/file/upload" + queryString(query)), project)
                     .timeout(config.uploadTimeout())
                     .header("Content-Type", "multipart/form-data; boundary=" + multipart.boundary())
                     .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.body()));
@@ -239,7 +250,8 @@ public final class HttpTransport implements Transport {
     public OssResult<Object> uploadChunk(String uploadId, int index, byte[] data, String token) {
         try {
             Multipart multipart = multipart("file", data, "chunk.bin", "application/octet-stream");
-            HttpRequest.Builder builder = base("/api/big-file/chunk/" + segment(uploadId) + "/" + index)
+            HttpRequest.Builder builder = applyContextHeaders(
+                    base("/api/big-file/chunk/" + segment(uploadId) + "/" + index), null)
                     .timeout(config.uploadTimeout())
                     .header("Content-Type", "multipart/form-data; boundary=" + multipart.boundary())
                     .POST(HttpRequest.BodyPublishers.ofByteArray(multipart.body()));
@@ -261,8 +273,18 @@ public final class HttpTransport implements Transport {
 
     @Override
     public OssResult<byte[]> preview(String identifier, String token) {
+        return preview(identifier, token, null);
+    }
+
+    @Override
+    public OssResult<byte[]> preview(String identifier, String token, String project) {
+        return withProject(project, () -> previewRaw(identifier, token));
+    }
+
+    private OssResult<byte[]> previewRaw(String identifier, String token) {
         try {
-            HttpRequest.Builder builder = base("/api/file/preview/" + segment(identifier))
+            HttpRequest.Builder builder = applyContextHeaders(
+                    base("/api/file/preview/" + segment(identifier)), null)
                     .timeout(config.downloadTimeout()).GET();
             if (token != null && !token.isBlank()) {
                 builder.header("X-OSS-Token", token);
@@ -284,6 +306,15 @@ public final class HttpTransport implements Transport {
 
     @Override
     public OssResult<DownloadLocation> download(String identifier, Path target, String token) {
+        return download(identifier, target, token, null);
+    }
+
+    @Override
+    public OssResult<DownloadLocation> download(String identifier, Path target, String token, String project) {
+        return withProject(project, () -> downloadRaw(identifier, target, token));
+    }
+
+    private OssResult<DownloadLocation> downloadRaw(String identifier, Path target, String token) {
         if (target == null) {
             return OssResult.fail(OssError.local("OSS-001", "下载目标路径不能为空"));
         }
@@ -293,7 +324,8 @@ public final class HttpTransport implements Transport {
         }
         Map<String, Object> file = Json.map(info.data());
         try {
-            HttpRequest.Builder builder = base("/api/file/download/" + segment(identifier))
+            HttpRequest.Builder builder = applyContextHeaders(
+                    base("/api/file/download/" + segment(identifier)), null)
                     .timeout(config.downloadTimeout()).GET();
             if (token != null && !token.isBlank()) {
                 builder.header("X-OSS-Token", token);
@@ -356,7 +388,8 @@ public final class HttpTransport implements Transport {
     private OssResult<Object> json(String method, String path, Map<String, Object> query,
                                    Object body, String token, java.time.Duration timeout) {
         try {
-            HttpRequest.Builder builder = base(path + queryString(query)).timeout(timeout);
+            HttpRequest.Builder builder = applyContextHeaders(
+                    base(path + queryString(query)), null).timeout(timeout);
             if (token != null && !token.isBlank()) {
                 builder.header("X-OSS-Token", token);
             }
@@ -382,6 +415,50 @@ public final class HttpTransport implements Transport {
 
     private HttpRequest.Builder base(String path) {
         return HttpRequest.newBuilder(URI.create(config.resolvedBaseUrl() + path));
+    }
+
+    private HttpRequest.Builder applyContextHeaders(HttpRequest.Builder builder, String explicitProject) {
+        String bucket = trimToNull(config.bucket());
+        if (bucket == null) {
+            return builder;
+        }
+        builder.header("X-OSS-Bucket", encode(bucket));
+        String project = trimToNull(explicitProject);
+        if (project == null) {
+            project = trimToNull(projectOverride.get());
+        }
+        if (project == null) {
+            project = trimToNull(config.project());
+        }
+        if (project != null) {
+            builder.header("X-OSS-Project", encode(project));
+        }
+        return builder;
+    }
+
+    private <T> OssResult<T> withProject(String project, java.util.function.Supplier<OssResult<T>> action) {
+        if (project == null || project.isBlank()) {
+            return action.get();
+        }
+        String previous = projectOverride.get();
+        projectOverride.set(project.trim());
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                projectOverride.remove();
+            } else {
+                projectOverride.set(previous);
+            }
+        }
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static String segment(Object value) {

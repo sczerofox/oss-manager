@@ -102,7 +102,7 @@ public class IpcServiceImpl implements IpcService {
                           RepositoryScanner scanner,
                           DataRootPaths paths,
                           IpcProperties ipcProperties,
-                          @Value("${oss-manager.version:2.0.0}") String serviceVersion) {
+                          @Value("${oss-manager.version:3.0.0}") String serviceVersion) {
         this.userService = userService;
         this.bucketService = bucketService;
         this.projectService = projectService;

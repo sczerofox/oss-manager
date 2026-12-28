@@ -34,14 +34,14 @@ D:\apache-maven-3.8.4\bin\mvn.cmd -f sdk\pom.xml install
 <dependency>
     <groupId>org.lazy</groupId>
     <artifactId>oss-spring-boot-starter</artifactId>
-    <version>2.0.0</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'org.lazy:oss-spring-boot-starter:2.0.0'
+implementation 'org.lazy:oss-spring-boot-starter:3.0.0'
 ```
 
 Spring Boot 应用通常已经有 Web 依赖；如果要使用自带的 Actuator 健康检查，还需要 `spring-boot-starter-actuator`。`oss-client-core` 通过传递依赖引入 `net.java.dev.jna:jna:5.17.0`；管道模式依赖它，使用 Maven/Gradle 时不需要手工加。
@@ -57,24 +57,27 @@ Spring Boot 应用通常已经有 Web 依赖；如果要使用自带的 Actuator
 | `oss.enabled` | `true` | 是否启用 SDK 自动配置 |
 | `oss.transport` | `http` | `http`（也接受 `network`）或 `pipe`（也接受 `named-pipe`） |
 | `oss.base-url` | `http://localhost:4122` | HTTP 服务地址；末尾斜杠会自动去掉 |
+| `oss.host` | 无 | HTTP 服务主机/IP；与 `oss.port` 配合，等价于 `base-url=http://host:port` |
+| `oss.port` | 无 | HTTP 服务端口（1~65535）；设置 `host` 时默认 4122 |
 | `oss.pipe-name` | `\\.\pipe\oss-manager.control` | 命名管道名；短名称会补全为 `\\.\pipe\<name>` |
 | `oss.token` | 无 | 已有访问令牌，优先级高于自动登录 |
 | `oss.username` | 无 | 自动登录、令牌续期、修改密码时使用的用户名 |
 | `oss.password` | 无 | 对应密码 |
-| `oss.bucket` | 无 | 配置的桶；需要 `auto-context=true` 才自动切换 |
-| `oss.project` | 无 | 配置的项目；需要 `auto-context=true` 才自动切换 |
+| `oss.bucket` | 无 | HTTP 模式客户端固定桶（每请求通过 `X-OSS-Bucket` 发送）；管道模式禁止配置 |
+| `oss.project` | 无 | HTTP 模式可选默认项目（每请求通过 `X-OSS-Project` 发送）；管道模式禁止配置 |
 | `oss.connect-timeout` | `10s` | HTTP 连接超时，也用于管道连接重试窗口 |
 | `oss.request-timeout` | `30s` | 普通请求超时 |
 | `oss.upload-timeout` | `30m` | 文件上传/大文件分片/导入超时 |
 | `oss.download-timeout` | `30m` | 下载超时 |
 | `oss.auto-login` | `true` | 没有 token 且有用户名密码时，首次需要认证的调用自动登录 |
-| `oss.auto-context` | `true` | 首次需要上下文的调用自动执行 `config.set_current(bucket, project)` |
+| `oss.auto-context` | `true` | 兼容保留；HTTP 模式配置 `bucket` 后改为请求级上下文（请求头），不再调用全局 `config.set_current` |
 | `oss.exception-advice` | `true` | Web 应用存在时注册 `OssException` 的统一异常处理 |
 | `oss.health-indicator` | `true` | Actuator 存在时注册 `ossHealthIndicator` |
 
 时间格式使用 Spring Boot 支持的 `Duration` 语法，例如 `10s`、`500ms`、`30m`。
 
-> 环境变量兜底仅来自 `oss-client-core` 的构建器：`OSS_BASE_URL`、`OSS_PIPE`、`OSS_TOKEN`、`OSS_USERNAME`、`OSS_PASSWORD`、`OSS_BUCKET`、`OSS_PROJECT`。YAML/属性中的非空值优先。传输方式请显式写 `oss.transport=pipe`，不要只依赖 `OSS_PIPE` 自动切换。
+> 环境变量兜底仅来自 `oss-client-core` 的构建器：`OSS_BASE_URL`、`OSS_HOST`、`OSS_PORT`、`OSS_PIPE`、`OSS_TOKEN`、`OSS_USERNAME`、`OSS_PASSWORD`、`OSS_BUCKET`、`OSS_PROJECT`。YAML/属性中的非空值优先。传输方式请显式写 `oss.transport=pipe`，不要只依赖 `OSS_PIPE` 自动切换。
+> HTTP 模式配置 `bucket` 后，不同 `OssClient` 可并发访问不同桶/项目；管道模式只能使用服务端全局当前上下文，配置 `bucket`/`project` 会报错。
 
 ### 2.1 HTTP + 自动登录
 
@@ -87,7 +90,6 @@ oss:
   bucket: pet
   project: images
   auto-login: true
-  auto-context: true
   request-timeout: 30s
   upload-timeout: 30m
 ```
@@ -251,9 +253,6 @@ oss:
   pipe-name: oss-manager.control
   username: lazy
   password: 123456
-  bucket: pet
-  project: images
-  auto-context: true
   exception-advice: true
 ```
 
@@ -291,4 +290,4 @@ public class DocumentController {
 2. `config.server.set` 修改监听地址/端口后返回 `restartRequired=true`，需要重启服务端。
 3. 大文件自动分片默认 8 MiB，最大 10 MiB；服务端默认大文件上限 8 GiB。详见 [oss-java.md](oss-java.md)。
 4. 若服务端启用了认证，不要把 token、密码写进日志或前端响应。
-5. 本 SDK 构建依赖 `org.lazy:oss-client-core:2.0.0`；单独发布 starter 时也要同时发布 core 和它依赖的 JNA。
+5. 本 SDK 构建依赖 `org.lazy:oss-client-core:3.0.0`；单独发布 starter 时也要同时发布 core 和它依赖的 JNA。

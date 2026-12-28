@@ -1,4 +1,4 @@
-# oss‑manager‑2.0.0 CentOS7(Vagrant)部署命令汇总
+# oss‑manager‑3.0.0 CentOS7(Vagrant)部署命令汇总
 > 虚拟机桥接IP：`192.168.31.100`
 > 程序目录：`/home/lazy/oss-manager`
 > 端口：`4122`
@@ -25,7 +25,7 @@ ls -l
 ## 3. 前台测试启动（必须先测试，确认能正常跑）
 ```bash
 cd /home/lazy/oss-manager
-java -jar oss-manager-2.0.0.jar --oss.root=/home/lazy/oss-manager
+java -jar oss-manager-3.0.0.jar --oss.root=/home/lazy/oss-manager
 # Ctrl+C 终止前台程序
 ```
 
@@ -40,7 +40,7 @@ After=network.target
 User=lazy
 Group=lazy
 WorkingDirectory=/home/lazy/oss-manager
-ExecStart=/usr/bin/java -jar oss-manager-2.0.0.jar --oss.root=/home/lazy/oss-manager
+ExecStart=/usr/bin/java -jar oss-manager-3.0.0.jar --oss.root=/home/lazy/oss-manager
 Restart=on-failure
 RestartSec=5
 

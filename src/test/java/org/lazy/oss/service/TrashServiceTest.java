@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lazy.oss.common.error.ErrorCode;
 import org.lazy.oss.config.BaseUrlProvider;
+import org.lazy.oss.config.ContextResolver;
 import org.lazy.oss.config.OssProperties;
 import org.lazy.oss.data.vo.FileVO;
 import org.lazy.oss.data.vo.TrashDeleteVO;
@@ -280,12 +281,13 @@ class TrashServiceTest {
         FileStorage storage = new FileStorage(paths);
         BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment().withProperty("server.port", "4122"));
         FileCatalog catalog = new FileCatalog(indexRepo, bigFileRepo);
+        ContextResolver contextResolver = new ContextResolver(scanner);
 
         FileService files = new FileServiceImpl(paths, scanner, indexRepo, catalog, trashRepo,
-                configService, storage, urls, new RemoteFileDownloader(storage));
-        BucketService buckets = new BucketServiceImpl(paths, scanner, configService,
+                configService, storage, urls, contextResolver, new RemoteFileDownloader(storage));
+        BucketService buckets = new BucketServiceImpl(paths, scanner, contextResolver, configService,
                 catalog, trashRepo, storage);
-        ProjectService projects = new ProjectServiceImpl(paths, scanner, configService,
+        ProjectService projects = new ProjectServiceImpl(paths, scanner, contextResolver, configService,
                 catalog, trashRepo, storage);
         TrashService trash = new TrashServiceImpl(paths, catalog, trashRepo, storage);
         return new Ctx(paths, files, buckets, projects, trash, indexRepo, configService);

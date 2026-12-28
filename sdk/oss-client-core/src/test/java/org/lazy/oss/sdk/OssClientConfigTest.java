@@ -22,6 +22,17 @@ class OssClientConfigTest {
     }
 
     @Test
+    void supportsHostAndPortConvenience() {
+        OssClientConfig config = OssClientConfig.builder()
+                .http().host("192.168.31.50").port(4123).build();
+        assertEquals("http://192.168.31.50:4123", config.resolvedBaseUrl());
+
+        OssClientConfig defaultPort = OssClientConfig.builder()
+                .http().host("localhost").build();
+        assertEquals("http://localhost:4122", defaultPort.resolvedBaseUrl());
+    }
+
+    @Test
     void acceptsBuilderOverrides() {
         OssClientConfig config = OssClientConfig.builder()
                 .pipe().pipeName("\\\\.\\pipe\\x")

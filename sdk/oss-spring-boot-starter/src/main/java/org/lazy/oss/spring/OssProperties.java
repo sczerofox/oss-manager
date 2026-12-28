@@ -14,6 +14,10 @@ public class OssProperties {
     private String transport = "http";
     /** HTTP base URL, e.g. http://localhost:4122. */
     private String baseUrl;
+    /** HTTP host/IP; when set together with port, equivalent to baseUrl=http://host:port. */
+    private String host;
+    /** HTTP port, range 1~65535; default 4122 when host is used. */
+    private Integer port;
     /** Named pipe name; a short name is expanded to \\.\pipe\<name>. */
     private String pipeName;
     /** Access token; if absent, username/password are used for lazy login. */
@@ -47,6 +51,12 @@ public class OssProperties {
         }
         if (hasText(baseUrl)) {
             builder.baseUrl(baseUrl);
+        }
+        if (hasText(host)) {
+            builder.host(host);
+        }
+        if (port != null) {
+            builder.port(port);
         }
         if (hasText(pipeName)) {
             builder.pipeName(pipeName);
@@ -101,6 +111,22 @@ public class OssProperties {
 
     public void setBaseUrl(String baseUrl) {
         this.baseUrl = baseUrl;
+    }
+
+    public String getHost() {
+        return host;
+    }
+
+    public void setHost(String host) {
+        this.host = host;
+    }
+
+    public Integer getPort() {
+        return port;
+    }
+
+    public void setPort(Integer port) {
+        this.port = port;
     }
 
     public String getPipeName() {

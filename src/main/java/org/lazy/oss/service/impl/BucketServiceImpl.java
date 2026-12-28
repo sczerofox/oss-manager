@@ -1,6 +1,8 @@
 package org.lazy.oss.service.impl;
 
 import org.lazy.oss.common.error.ErrorCode;
+import org.lazy.oss.config.ContextResolver;
+import org.lazy.oss.config.RequestContext;
 import org.lazy.oss.data.vo.BucketCreateVO;
 import org.lazy.oss.data.vo.BucketDeleteVO;
 import org.lazy.oss.data.vo.BucketVO;
@@ -35,6 +37,7 @@ public class BucketServiceImpl implements BucketService {
 
     private final DataRootPaths paths;
     private final RepositoryScanner scanner;
+    private final ContextResolver contextResolver;
     private final ConfigService configService;
     private final FileCatalog fileCatalog;
     private final TrashRepository trashRepository;
@@ -42,12 +45,14 @@ public class BucketServiceImpl implements BucketService {
 
     private final Object lock = new Object();
 
-    public BucketServiceImpl(DataRootPaths paths, RepositoryScanner scanner, ConfigService configService,
+    public BucketServiceImpl(DataRootPaths paths, RepositoryScanner scanner,
+                             ContextResolver contextResolver, ConfigService configService,
                              FileCatalog fileCatalog,
                              TrashRepository trashRepository,
                              FileStorage storage) {
         this.paths = paths;
         this.scanner = scanner;
+        this.contextResolver = contextResolver;
         this.configService = configService;
         this.fileCatalog = fileCatalog;
         this.trashRepository = trashRepository;
@@ -57,11 +62,13 @@ public class BucketServiceImpl implements BucketService {
     @Override
     public PageVO<BucketVO> list(int page, int size) {
         ConfigEntity config = configService.get();
+        String currentBucket = contextResolver.currentBucketOrGlobal(config);
+        String currentProject = contextResolver.currentProjectOrGlobal(config);
         List<BucketVO> views = new ArrayList<>();
         for (String bucket : scanner.buckets()) {
-            boolean current = bucket.equalsIgnoreCase(config.currentBucket());
+            boolean current = bucket.equalsIgnoreCase(currentBucket);
             views.add(new BucketVO(bucket, current, paths.bucketDir(bucket).toString(),
-                    projects(bucket, current ? config.currentProject() : "")));
+                    projects(bucket, current ? currentProject : "")));
         }
         return page(views, page, size);
     }
@@ -85,7 +92,7 @@ public class BucketServiceImpl implements BucketService {
 
         ConfigEntity config = configService.get();
         boolean becameCurrent = false;
-        if (config.currentBucket().isBlank()) {
+        if (!RequestContext.active() && config.currentBucket().isBlank()) {
             configService.updateCurrent(bucket, "");
             becameCurrent = true;
         }
@@ -97,6 +104,10 @@ public class BucketServiceImpl implements BucketService {
 
     @Override
     public BucketVO use(String name) {
+        if (RequestContext.active()) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT,
+                    "携带客户端上下文请求头时不能切换全局当前桶");
+        }
         String bucket = scanner.canonicalBucket(name)
                 .orElseThrow(() -> new BizException(ErrorCode.BUCKET_NOT_FOUND, "Bucket 不存在：" + name));
 
@@ -109,9 +120,10 @@ public class BucketServiceImpl implements BucketService {
         String bucket = scanner.canonicalBucket(name)
                 .orElseThrow(() -> new BizException(ErrorCode.BUCKET_NOT_FOUND, "Bucket 不存在：" + name));
         ConfigEntity config = configService.get();
-        boolean current = bucket.equalsIgnoreCase(config.currentBucket());
+        String currentBucket = contextResolver.currentBucketOrGlobal(config);
+        boolean current = bucket.equalsIgnoreCase(currentBucket);
         return new BucketVO(bucket, current, paths.bucketDir(bucket).toString(),
-                projects(bucket, current ? config.currentProject() : ""));
+                projects(bucket, current ? contextResolver.currentProjectOrGlobal(config) : ""));
     }
 
     @Override

@@ -2,6 +2,7 @@ package org.lazy.oss.controller;
 
 import org.lazy.oss.common.ApiResponse;
 import org.lazy.oss.common.error.ErrorCode;
+import org.lazy.oss.config.RequestContext;
 import org.lazy.oss.data.dto.UpdateConfigRequest;
 import org.lazy.oss.data.dto.UpdateCurrentRequest;
 import org.lazy.oss.data.dto.UpdateMaxUploadSizeRequest;
@@ -48,6 +49,10 @@ public class ConfigController {
         if (request == null) {
             throw new BizException(ErrorCode.INVALID_ARGUMENT, "请求体不能为空");
         }
+        if (RequestContext.active() && (request.currentBucket() != null || request.currentProject() != null)) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT,
+                    "携带客户端上下文请求头时不能修改全局当前 Bucket / Project");
+        }
         String bucket = null;
         if (request.currentBucket() != null && !request.currentBucket().isBlank()) {
             bucket = scanner.canonicalBucket(request.currentBucket()).orElseThrow(() ->
@@ -69,6 +74,10 @@ public class ConfigController {
 
     @PutMapping("/current")
     public ApiResponse updateCurrent(@RequestBody UpdateCurrentRequest request) {
+        if (RequestContext.active()) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT,
+                    "携带客户端上下文请求头时不能修改全局当前 Bucket / Project");
+        }
         String bucket = null;
         if (request.bucket() != null && !request.bucket().isBlank()) {
             bucket = scanner.canonicalBucket(request.bucket()).orElseThrow(() ->

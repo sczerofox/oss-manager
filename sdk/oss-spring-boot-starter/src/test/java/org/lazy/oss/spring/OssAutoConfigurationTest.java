@@ -35,6 +35,24 @@ class OssAutoConfigurationTest {
     }
 
     @Test
+    void supportsHostAndPortProperties() {
+        contextRunner
+                .withPropertyValues(
+                        "oss.transport=http",
+                        "oss.host=192.168.31.50",
+                        "oss.port=4123",
+                        "oss.token=token",
+                        "oss.bucket=pet",
+                        "oss.project=images",
+                        "oss.auto-login=false",
+                        "oss.health-indicator=false")
+                .run(context -> {
+                    OssClient client = context.getBean(OssClient.class);
+                    assertThat(client.config().resolvedBaseUrl()).isEqualTo("http://192.168.31.50:4123");
+                });
+    }
+
+    @Test
     void supportsPipeTransport() {
         contextRunner
                 .withPropertyValues(

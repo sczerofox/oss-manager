@@ -22,10 +22,12 @@ import java.util.function.Supplier;
  * Thread-safe typed client for an oss-manager service.
  *
  * <p>The client speaks either the HTTP API or the Windows named pipe protocol.
- * It can log in lazily from configured credentials, retry once after a token
- * expiry, and optionally apply the configured bucket/project context on first
- * use. Methods that return {@link OssResult} do not throw for remote errors;
- * call {@link OssResult#orThrow()} for exception-style handling.</p>
+ * It can log in lazily from configured credentials and retry once after a token
+ * expiry. In HTTP mode a configured {@code bucket}/{@code project} is sent as
+ * per-request context headers (never by calling {@code config.set_current});
+ * pipe mode always uses the server's global current bucket/project. Methods that
+ * return {@link OssResult} do not throw for remote errors; call
+ * {@link OssResult#orThrow()} for exception-style handling.</p>
  */
 public final class OssClient implements AutoCloseable {
     private static final long DEFAULT_CHUNK_SIZE = 8L * 1024 * 1024;
@@ -38,8 +40,6 @@ public final class OssClient implements AutoCloseable {
     private volatile String token;
     private volatile String username;
     private volatile String password;
-    private volatile boolean bucketApplied;
-    private volatile boolean contextApplied;
 
     public OssClient(OssClientConfig config) {
         this.config = Objects.requireNonNull(config, "config");
@@ -48,6 +48,11 @@ public final class OssClient implements AutoCloseable {
         this.password = config.password();
         OssClientConfig.TransportMode mode = config.transport() == null
                 ? OssClientConfig.TransportMode.HTTP : config.transport();
+        if (mode == OssClientConfig.TransportMode.PIPE
+                && (hasText(config.bucket()) || hasText(config.project()))) {
+            throw new IllegalArgumentException(
+                    "管道模式使用服务端全局当前桶/项目，不能配置 bucket/project；请改用 HTTP 模式或移除 bucket/project 配置");
+        }
         this.transport = switch (mode) {
             case HTTP -> new HttpTransport(config);
             case PIPE -> new PipeTransport(config);
@@ -110,8 +115,6 @@ public final class OssClient implements AutoCloseable {
         OssResult<UserInfo> result = convert(transport.execute("user.create",
                 args("username", username, "password", password), null), UserInfo.class);
         if (result.isOk()) {
-            bucketApplied = false;
-            contextApplied = false;
         }
         return result;
     }
@@ -135,8 +138,6 @@ public final class OssClient implements AutoCloseable {
             token = info.token();
             username = hasText(info.username()) ? info.username() : effectiveUser;
             password = pass;
-            bucketApplied = false;
-            contextApplied = false;
         }
         return result;
     }
@@ -173,8 +174,6 @@ public final class OssClient implements AutoCloseable {
                 UserPasswordChangeInfo.class);
         if (result.isOk() && result.data().dataDeleted()) {
             token = null;
-            bucketApplied = false;
-            contextApplied = false;
         }
         return result;
     }
@@ -199,8 +198,6 @@ public final class OssClient implements AutoCloseable {
                 UserResetInfo.class);
         if (result.isOk()) {
             token = null;
-            bucketApplied = false;
-            contextApplied = false;
         }
         return result;
     }
@@ -226,13 +223,12 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<BucketInfo> useBucket(String name) {
-        OssResult<BucketInfo> result = convert(call("bucket.use", args("name", name),
-                true, false, false), BucketInfo.class);
-        if (result.isOk()) {
-            bucketApplied = true;
-            contextApplied = true;
+        if (hasClientContext()) {
+            return OssResult.fail("OSS-001",
+                    "当前 OssClient 已配置 bucket，不能切换服务端全局当前桶；请通过 OssClientConfig 或新建客户端选择桶");
         }
-        return result;
+        return convert(call("bucket.use", args("name", name),
+                true, false, false), BucketInfo.class);
     }
 
     public OssResult<BucketDeleteInfo> deleteBucket(String name, boolean force) {
@@ -261,13 +257,12 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<ProjectInfo> useProject(String name) {
-        OssResult<ProjectInfo> result = convert(call("project.use", args("name", name),
-                true, true, false), ProjectInfo.class);
-        if (result.isOk()) {
-            bucketApplied = true;
-            contextApplied = true;
+        if (hasClientContext()) {
+            return OssResult.fail("OSS-001",
+                    "当前 OssClient 已配置 bucket，不能切换服务端全局当前项目；请在具体函数传入 project 或新建客户端");
         }
-        return result;
+        return convert(call("project.use", args("name", name),
+                true, true, false), ProjectInfo.class);
     }
 
     public OssResult<ProjectDeleteInfo> deleteProject(String name, boolean force) {
@@ -335,8 +330,13 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<FileInfo> uploadUrl(String url, String fileName) {
+        return uploadUrl(url, fileName, null);
+    }
+
+    /** URL 上传；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<FileInfo> uploadUrl(String url, String fileName, String project) {
         return convert(call("file.upload_url", args("url", url, "file_name", fileName),
-                true, true, true), FileInfo.class);
+                true, true, true, project), FileInfo.class);
     }
 
     public OssResult<FileInfo> uploadUrl(String url) {
@@ -352,8 +352,14 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<OssPage<FileInfo>> listFiles(int page, int size, String sort, String search) {
+        return listFiles(page, size, sort, search, null);
+    }
+
+    /** 文件列表；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<OssPage<FileInfo>> listFiles(int page, int size, String sort, String search,
+                                                  String project) {
         return page(requestRaw("file.list", args("page", page, "size", size,
-                "sort", sort, "search", search), true, true, true), FileInfo.class);
+                "sort", sort, "search", search), true, true, true, project), FileInfo.class);
     }
 
     public OssResult<OssPage<FileInfo>> listBigFiles() {
@@ -361,33 +367,65 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<OssPage<FileInfo>> listBigFiles(int page, int size, String sort, String search) {
+        return listBigFiles(page, size, sort, search, null);
+    }
+
+    /** 大文件列表；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<OssPage<FileInfo>> listBigFiles(int page, int size, String sort, String search,
+                                                     String project) {
         return page(requestRaw("file.list_big", args("page", page, "size", size,
-                "sort", sort, "search", search), true, true, true), FileInfo.class);
+                "sort", sort, "search", search), true, true, true, project), FileInfo.class);
     }
 
     public OssResult<FileInfo> getFile(String identifier) {
-        return convert(call("file.get", args("identifier", identifier), true, true, true), FileInfo.class);
+        return getFile(identifier, null);
+    }
+
+    /** 文件信息；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<FileInfo> getFile(String identifier, String project) {
+        return convert(call("file.get", args("identifier", identifier), true, true, true, project),
+                FileInfo.class);
     }
 
     public OssResult<FileDeleteInfo> deleteFile(String identifier) {
-        return convert(call("file.delete", args("identifier", identifier), true, true, true),
+        return deleteFile(identifier, null);
+    }
+
+    /** 删除文件；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<FileDeleteInfo> deleteFile(String identifier, String project) {
+        return convert(call("file.delete", args("identifier", identifier), true, true, true, project),
                 FileDeleteInfo.class);
     }
 
     public OssResult<FileBatchDeleteInfo> deleteFiles(List<String> identifiers) {
-        return convert(call("file.delete_batch", args("identifiers", identifiers), true, true, true),
+        return deleteFiles(identifiers, null);
+    }
+
+    /** 批量删除；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<FileBatchDeleteInfo> deleteFiles(List<String> identifiers, String project) {
+        return convert(call("file.delete_batch", args("identifiers", identifiers), true, true, true, project),
                 FileBatchDeleteInfo.class);
     }
 
     public OssResult<byte[]> preview(String identifier) {
-        return guarded(true, true, () -> transport.preview(identifier, token));
+        return preview(identifier, null);
+    }
+
+    /** 预览；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<byte[]> preview(String identifier, String project) {
+        return guarded(true, true, () -> transport.preview(identifier, token, project));
     }
 
     public OssResult<DownloadLocation> download(String identifier, Path target) {
+        return download(identifier, target, null);
+    }
+
+    /** 下载；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<DownloadLocation> download(String identifier, Path target, String project) {
         if (target == null) {
             return OssResult.fail("OSS-001", "下载目标路径不能为空");
         }
-        return guarded(true, true, () -> transport.download(identifier, target, token));
+        return guarded(true, true, () -> transport.download(identifier, target, token, project));
     }
 
     public OssResult<FileInfo> importBigFile(Path path) {
@@ -406,12 +444,18 @@ public final class OssClient implements AutoCloseable {
 
     public OssResult<BigFileStatusInfo> initBigFile(String fileName, long size, String md5,
                                                     long chunkSize) {
+        return initBigFile(fileName, size, md5, chunkSize, null);
+    }
+
+    /** 初始化大文件上传；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<BigFileStatusInfo> initBigFile(String fileName, long size, String md5,
+                                                    long chunkSize, String project) {
         long effectiveChunk = chunkSize <= 0 ? DEFAULT_CHUNK_SIZE : chunkSize;
         if (effectiveChunk > MAX_CHUNK_SIZE) {
             return OssResult.fail("OSS-001", "分片大小不能超过 10 MiB");
         }
         return convert(call("bigfile.init", args("file_name", fileName, "size", size,
-                "md5", md5, "chunk_size", effectiveChunk), true, true, true),
+                "md5", md5, "chunk_size", effectiveChunk), true, true, true, project),
                 BigFileStatusInfo.class);
     }
 
@@ -439,6 +483,11 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<BigFileCompleteInfo> uploadBig(Path path, String name, long chunkSize) {
+        return uploadBig(path, name, chunkSize, null);
+    }
+
+    /** 分片上传大文件；project 非空时仅本次初始化请求覆盖默认 Project。 */
+    public OssResult<BigFileCompleteInfo> uploadBig(Path path, String name, long chunkSize, String project) {
         if (path == null || !Files.isRegularFile(path)) {
             return OssResult.fail("OSS-001", "源文件不存在：" + path);
         }
@@ -455,7 +504,7 @@ public final class OssClient implements AutoCloseable {
         } catch (IOException | RuntimeException e) {
             return OssResult.fail("OSS-001", "读取源文件失败：" + e.getMessage());
         }
-        OssResult<BigFileStatusInfo> init = initBigFile(fileName, size, md5, effectiveChunk);
+        OssResult<BigFileStatusInfo> init = initBigFile(fileName, size, md5, effectiveChunk, project);
         if (init.isFailure()) {
             return OssResult.fail(init.error());
         }
@@ -533,25 +582,41 @@ public final class OssClient implements AutoCloseable {
 
     public OssResult<ShareCreateInfo> createShare(String identifier, Integer expireDays,
                                                   Integer maxDownloads) {
+        return createShare(identifier, expireDays, maxDownloads, null);
+    }
+
+    /** 创建分享；project 非空时仅本次请求覆盖默认 Project。 */
+    public OssResult<ShareCreateInfo> createShare(String identifier, Integer expireDays,
+                                                  Integer maxDownloads, String project) {
         if (!hasText(identifier)) {
             return OssResult.fail("OSS-001", "文件名或文件 ID 不能为空");
         }
         boolean isId = identifier.startsWith("oss-file-") || identifier.startsWith("oss-big-file-");
         Map<String, Object> args = args("expire_days", expireDays, "max_downloads", maxDownloads);
         args.put(isId ? "file_id" : "file_name", identifier);
-        return convert(call("share.create", args, true, true, true), ShareCreateInfo.class);
+        return convert(call("share.create", args, true, true, true, project), ShareCreateInfo.class);
     }
 
     public OssResult<ShareCreateInfo> createShareByFileId(String fileId, Integer expireDays,
                                                           Integer maxDownloads) {
+        return createShareByFileId(fileId, expireDays, maxDownloads, null);
+    }
+
+    public OssResult<ShareCreateInfo> createShareByFileId(String fileId, Integer expireDays,
+                                                          Integer maxDownloads, String project) {
         return convert(call("share.create", args("file_id", fileId, "expire_days", expireDays,
-                "max_downloads", maxDownloads), true, true, true), ShareCreateInfo.class);
+                "max_downloads", maxDownloads), true, true, true, project), ShareCreateInfo.class);
     }
 
     public OssResult<ShareCreateInfo> createShareByFileName(String fileName, Integer expireDays,
                                                             Integer maxDownloads) {
+        return createShareByFileName(fileName, expireDays, maxDownloads, null);
+    }
+
+    public OssResult<ShareCreateInfo> createShareByFileName(String fileName, Integer expireDays,
+                                                            Integer maxDownloads, String project) {
         return convert(call("share.create", args("file_name", fileName, "expire_days", expireDays,
-                "max_downloads", maxDownloads), true, true, true), ShareCreateInfo.class);
+                "max_downloads", maxDownloads), true, true, true, project), ShareCreateInfo.class);
     }
 
     public OssResult<OssPage<ShareInfo>> listShares() {
@@ -583,13 +648,12 @@ public final class OssClient implements AutoCloseable {
     }
 
     public OssResult<ConfigInfo> setCurrent(String bucket, String project) {
-        OssResult<ConfigInfo> result = convert(call("config.set_current",
-                args("bucket", bucket, "project", project), true, false, false), ConfigInfo.class);
-        if (result.isOk()) {
-            bucketApplied = true;
-            contextApplied = true;
+        if (hasClientContext()) {
+            return OssResult.fail("OSS-001",
+                    "当前 OssClient 已配置 bucket，不能修改服务端全局当前上下文");
         }
-        return result;
+        return convert(call("config.set_current",
+                args("bucket", bucket, "project", project), true, false, false), ConfigInfo.class);
     }
 
     public OssResult<ConfigInfo> setTokenTtl(long seconds) {
@@ -624,20 +688,34 @@ public final class OssClient implements AutoCloseable {
     // -------------------------------------------------------------- internals
 
     private <T> OssResult<T> request(String op, Map<String, Object> args, Class<T> type) {
-        return convert(call(op, args, true, false, false), type);
+        return request(op, args, type, null);
+    }
+
+    private <T> OssResult<T> request(String op, Map<String, Object> args, Class<T> type, String project) {
+        return convert(call(op, args, true, false, false, project), type);
     }
 
     private OssResult<Object> requestRaw(String op, Map<String, Object> args, boolean auth,
                                          boolean useContext, boolean includeProject) {
-        return call(op, args, auth, useContext, includeProject);
+        return requestRaw(op, args, auth, useContext, includeProject, null);
+    }
+
+    private OssResult<Object> requestRaw(String op, Map<String, Object> args, boolean auth,
+                                         boolean useContext, boolean includeProject, String project) {
+        return call(op, args, auth, useContext, includeProject, project);
     }
 
     private OssResult<Object> call(String op, Map<String, Object> args, boolean auth,
                                    boolean useContext, boolean includeProject) {
+        return call(op, args, auth, useContext, includeProject, null);
+    }
+
+    private OssResult<Object> call(String op, Map<String, Object> args, boolean auth,
+                                   boolean useContext, boolean includeProject, String project) {
         if (!auth) {
-            return transport.execute(op, args, null);
+            return transport.execute(op, args, null, project);
         }
-        return guarded(useContext, includeProject, () -> transport.execute(op, args, token));
+        return guarded(useContext, includeProject, () -> transport.execute(op, args, token, project));
     }
 
     private <T> OssResult<T> guarded(boolean useContext, boolean includeProject,
@@ -645,12 +723,6 @@ public final class OssClient implements AutoCloseable {
         OssResult<Void> ready = ensureAuthenticated();
         if (ready.isFailure()) {
             return OssResult.fail(ready.error());
-        }
-        if (useContext) {
-            ready = ensureContext(includeProject);
-            if (ready.isFailure()) {
-                return OssResult.fail(ready.error());
-            }
         }
         OssResult<T> result = action.get();
         if (result.isFailure() && result.error() != null && result.error().isUnauthorized()
@@ -665,6 +737,10 @@ public final class OssClient implements AutoCloseable {
             result = action.get();
         }
         return result;
+    }
+
+    private boolean hasClientContext() {
+        return "http".equals(transport.mode()) && hasText(config.bucket());
     }
 
     private OssResult<Void> ensureAuthenticated() {
@@ -701,36 +777,6 @@ public final class OssClient implements AutoCloseable {
         } catch (RuntimeException e) {
             return OssResult.fail("OSS-800", "登录响应解析失败：" + e.getMessage());
         }
-    }
-
-    private OssResult<Void> ensureContext(boolean includeProject) {
-        if (!config.autoContext()) {
-            return OssResult.ok(null);
-        }
-        String bucket = trimToNull(config.bucket());
-        if (bucket == null) {
-            return OssResult.ok(null);
-        }
-        String project = trimToNull(config.project());
-        if (!bucketApplied) {
-            Map<String, Object> args = new LinkedHashMap<>();
-            args.put("bucket", bucket);
-            args.put("project", includeProject && project != null ? project : "");
-            OssResult<Object> result = call("config.set_current", args, true, false, false);
-            if (result.isFailure()) {
-                return OssResult.fail(result.error());
-            }
-            bucketApplied = true;
-            contextApplied = includeProject && project != null;
-        } else if (includeProject && project != null && !contextApplied) {
-            OssResult<Object> result = call("config.set_current",
-                    args("project", project), true, false, false);
-            if (result.isFailure()) {
-                return OssResult.fail(result.error());
-            }
-            contextApplied = true;
-        }
-        return OssResult.ok(null);
     }
 
     private static <T> OssResult<T> convert(OssResult<Object> raw, Class<T> type) {

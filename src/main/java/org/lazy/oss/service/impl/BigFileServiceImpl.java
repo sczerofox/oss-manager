@@ -1,6 +1,7 @@
 package org.lazy.oss.service.impl;
 
 import org.lazy.oss.common.error.ErrorCode;
+import org.lazy.oss.config.ContextResolver;
 import org.lazy.oss.data.dto.BigFileInitRequest;
 import org.lazy.oss.data.vo.BigFileAbortVO;
 import org.lazy.oss.data.vo.BigFileCompleteVO;
@@ -61,6 +62,7 @@ public class BigFileServiceImpl implements BigFileService {
 
     private final DataRootPaths paths;
     private final RepositoryScanner scanner;
+    private final ContextResolver contextResolver;
     private final ConfigService configService;
     private final FileService fileService;
     private final BigFileSessionRepository sessionRepository;
@@ -69,10 +71,11 @@ public class BigFileServiceImpl implements BigFileService {
     private final Object lock = new Object();
 
     public BigFileServiceImpl(DataRootPaths paths, RepositoryScanner scanner,
-                              ConfigService configService, FileService fileService,
-                              BigFileSessionRepository sessionRepository) {
+                              ContextResolver contextResolver, ConfigService configService,
+                              FileService fileService, BigFileSessionRepository sessionRepository) {
         this.paths = paths;
         this.scanner = scanner;
+        this.contextResolver = contextResolver;
         this.configService = configService;
         this.fileService = fileService;
         this.sessionRepository = sessionRepository;
@@ -487,20 +490,10 @@ public class BigFileServiceImpl implements BigFileService {
     }
 
     private String resolveBucket(String bucket, ConfigEntity config) {
-        String value = (bucket == null || bucket.isBlank()) ? config.currentBucket() : bucket;
-        if (value == null || value.isBlank()) {
-            throw new BizException(ErrorCode.NO_CURRENT_BUCKET);
-        }
-        return scanner.canonicalBucket(value)
-                .orElseThrow(() -> new BizException(ErrorCode.BUCKET_NOT_FOUND, "Bucket 不存在：" + value));
+        return contextResolver.resolveBucket(bucket, config);
     }
 
     private String resolveProject(String bucket, String project, ConfigEntity config) {
-        String value = (project == null || project.isBlank()) ? config.currentProject() : project;
-        if (value == null || value.isBlank()) {
-            throw new BizException(ErrorCode.NO_CURRENT_PROJECT);
-        }
-        return scanner.canonicalProject(bucket, value)
-                .orElseThrow(() -> new BizException(ErrorCode.PROJECT_NOT_FOUND, "Project 不存在：" + value));
+        return contextResolver.resolveProject(bucket, project, config);
     }
 }

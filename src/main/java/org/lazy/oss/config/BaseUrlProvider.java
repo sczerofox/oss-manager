@@ -4,6 +4,9 @@ import org.lazy.oss.util.HostUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 /**
  * 对外展示的基地址：监听地址 + 实际监听端口；文件 URL 直接使用原始文件名，不做百分号编码。
  *
@@ -29,11 +32,38 @@ public class BaseUrlProvider {
     }
 
     public String filePreviewUrl(String fileName) {
-        return baseUrl() + "/api/file/preview/" + fileName;
+        return filePreviewUrl(fileName, RequestContext.bucket(), RequestContext.project());
+    }
+
+    public String filePreviewUrl(String fileName, String bucket, String project) {
+        return baseUrl() + "/api/file/preview/" + fileName + contextQuery(bucket, project);
     }
 
     public String fileDownloadUrl(String fileName) {
-        return baseUrl() + "/api/file/download/" + fileName;
+        return fileDownloadUrl(fileName, RequestContext.bucket(), RequestContext.project());
+    }
+
+    public String fileDownloadUrl(String fileName, String bucket, String project) {
+        return baseUrl() + "/api/file/download/" + fileName + contextQuery(bucket, project);
+    }
+
+    /** 仅当请求携带客户端上下文时追加 bucket/project 查询参数，旧请求的链接格式保持不变。 */
+    private static String contextQuery(String bucket, String project) {
+        if (!RequestContext.active()) {
+            return "";
+        }
+        String actualBucket = (bucket == null || bucket.isBlank()) ? RequestContext.bucket() : bucket;
+        String actualProject = (project == null || project.isBlank()) ? RequestContext.project() : project;
+        StringBuilder query = new StringBuilder("?bucket=").append(encode(actualBucket));
+        if (actualProject != null && !actualProject.isBlank()) {
+            query.append("&project=").append(encode(actualProject));
+        }
+        return query.toString();
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8)
+                .replace("+", "%20");
     }
 
     public int port() {

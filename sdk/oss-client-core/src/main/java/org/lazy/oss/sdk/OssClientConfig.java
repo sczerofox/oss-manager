@@ -1,5 +1,6 @@
 package org.lazy.oss.sdk;
 
+import java.net.URI;
 import java.time.Duration;
 
 /**
@@ -56,6 +57,8 @@ public record OssClientConfig(
     public static final class Builder {
         private TransportMode transport = TransportMode.HTTP;
         private String baseUrl = env("OSS_BASE_URL");
+        private String host = env("OSS_HOST");
+        private Integer port = envPort(host);
         private String pipeName = env("OSS_PIPE");
         private String token = env("OSS_TOKEN");
         private String username = env("OSS_USERNAME");
@@ -74,6 +77,22 @@ public record OssClientConfig(
             return value == null || value.isBlank() ? null : value;
         }
 
+        private static Integer envPort(String host) {
+            if (host == null) {
+                // 避免只设置 OSS_BASE_URL 时被服务端共用的 OSS_PORT 环境变量改写端口
+                return null;
+            }
+            String value = env("OSS_PORT");
+            if (value == null) {
+                return null;
+            }
+            try {
+                return Integer.parseInt(value.trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("OSS_PORT must be a port number: " + value);
+            }
+        }
+
         public Builder transport(TransportMode transport) {
             this.transport = transport == null ? TransportMode.HTTP : transport;
             return this;
@@ -89,6 +108,21 @@ public record OssClientConfig(
 
         public Builder baseUrl(String baseUrl) {
             this.baseUrl = baseUrl;
+            return this;
+        }
+
+        /** 服务地址（host 或 IP），与 port 配合使用；等价于构造 http://host:port。 */
+        public Builder host(String host) {
+            this.host = host;
+            return this;
+        }
+
+        /** HTTP 服务端口，范围 1~65535；默认 4122。 */
+        public Builder port(int port) {
+            if (port < 1 || port > 65535) {
+                throw new IllegalArgumentException("port must be between 1 and 65535: " + port);
+            }
+            this.port = port;
             return this;
         }
 
@@ -166,9 +200,32 @@ public record OssClientConfig(
         }
 
         public OssClientConfig build() {
-            return new OssClientConfig(transport, baseUrl, pipeName, token, username, password,
+            String effectiveBaseUrl = resolveBaseUrl(baseUrl, host, port);
+            return new OssClientConfig(transport, effectiveBaseUrl, pipeName, token, username, password,
                     bucket, project, connectTimeout, requestTimeout, uploadTimeout, downloadTimeout,
                     autoLogin, autoContext);
+        }
+
+        private static String resolveBaseUrl(String baseUrl, String host, Integer port) {
+            if (host != null && !host.isBlank()) {
+                String value = host.trim();
+                if (value.startsWith("http://") || value.startsWith("https://")) {
+                    return value;
+                }
+                return "http://" + value + ":" + (port == null ? 4122 : port);
+            }
+            if (port != null && baseUrl != null && !baseUrl.isBlank()) {
+                try {
+                    URI uri = URI.create(baseUrl.trim());
+                    if (uri.getHost() != null) {
+                        return uri.getScheme() + "://" + uri.getHost() + ":" + port
+                                + (uri.getRawPath() == null ? "" : uri.getRawPath());
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // 非法 baseUrl 保留原值，由 resolvedBaseUrl 或 HTTP 客户端报错
+                }
+            }
+            return baseUrl;
         }
     }
 }

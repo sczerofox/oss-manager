@@ -14,6 +14,7 @@
 5. **文件 `preview_url` / `download_url` 同样需要 `X-OSS-Token`**。不能直接塞进 `<img src>` / `<a href>` / `<video src>`；需 `fetch` 带 header 取 `Blob` 后转 `URL.createObjectURL`，或走公开分享链接。**头像预览是例外**：`/api/temp/preview/user_avatar.<ext>` 无需 token，可直接给 `<img src>`。
 6. **本服务是单账号模型**：一个数据根只有一个账号；登录时若旧令牌仍有效会复用同一令牌。
 7. **用户头像**存放在 `temp/user_avatar.<ext>`（只能有一张图片），上传后预览链接会写入 `data/oss.db` 的 `user_account` 表 `avatar` 字段，详见 [第 10 节](#10-用户头像)。host / port 变更后可用 [第 9.4 节](#94-链接一致性检查与修正) 的链接一致性接口检查并修正旧前缀。
+8. **多 Bucket / Project 并发**：HTTP 请求可带可选头 `X-OSS-Bucket` / `X-OSS-Project` 指定本次请求的客户端上下文，互不影响；不带头的请求仍使用服务端全局当前上下文（CLI 管道也仍使用全局当前上下文）。详见 [第 1.7 节](#17-请求级上下文多-bucket--project-并发)。
 
 ## 1. 通用约定
 
@@ -42,7 +43,7 @@
 
 ### 1.2 路径参数 `identifier`
 
-`/api/file/info`、`/api/file/preview`、`/api/file/download`、`/api/file/delete` 的路径参数 `identifier` 既可以是 `file_id`（如 `oss-file-20261218-1`、`oss-big-file-20261218-3`），也可以是**当前 Bucket + 当前 Project 内**的文件名；查找时大小写不敏感（ASCII）。大文件也走这组接口，`/api/big-file/` 下的路径参数则是 `upload_id` 或分片 `index`。
+`/api/file/info`、`/api/file/preview`、`/api/file/download`、`/api/file/delete` 的路径参数 `identifier` 既可以是 `file_id`（如 `oss-file-20261218-1`、`oss-big-file-20261218-3`），也可以是**当前 Bucket + 当前 Project 内**的文件名（“当前”可以是请求级上下文或全局上下文，见 1.4 / 1.7）；查找时大小写不敏感（ASCII）。大文件也走这组接口，`/api/big-file/` 下的路径参数则是 `upload_id` 或分片 `index`。
 
 - 含中文、空格、`#`、`?` 等的文件名必须 `encodeURIComponent`。
 - 推荐统一用 `file_id` 拼 URL，避免编码问题：
@@ -80,8 +81,9 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 
 绝大多数接口依赖“当前 Bucket + 当前 Project”：
 
-- 用 `PUT /api/config/current` 或 `POST /api/bucket/use/{name}` / `POST /api/project/use/{name}` 切换。
-- 上传普通文件（`POST /api/file/upload`）时可以用查询参数 `project` 临时指定目标 Project，但**不能指定 Bucket**：目标桶固定为当前配置的桶，请求里的 `bucket` 参数会被忽略；其他接口（列表、删除、分享、回收站、下载等）仍都用当前上下文。
+- 默认上下文保存在 `data/oss.db` 的 `config` 表，是全局唯一的当前桶/项目；用 `PUT /api/config/current` 或 `POST /api/bucket/use/{name}` / `POST /api/project/use/{name}` 切换。CLI 管道始终使用这个全局当前上下文。
+- HTTP 请求可额外通过 `X-OSS-Bucket` / `X-OSS-Project` 请求头携带**请求级上下文**，仅对该请求生效、不会修改全局当前上下文；不带头的请求继续使用全局当前上下文。详见 [1.7](#17-请求级上下文多-bucket--project-并发)。
+- 上传普通文件（`POST /api/file/upload`）时可以用查询参数 `project` 临时指定目标 Project；目标 Bucket 取请求上下文的 Bucket（无请求上下文时取全局当前桶），请求里的 `bucket` **查询参数**仍不支持、会被忽略；其他接口（列表、删除、分享、回收站、下载等）按请求上下文或全局当前上下文解析。
 - 没有当前 Bucket → `OSS-305`；没有当前 Project → `OSS-306`；指定的项目不存在 → `OSS-204`（当前桶不存在时 → `OSS-200`）。
 - 删除当前桶/项目后会清空对应当前上下文。
 
@@ -164,6 +166,27 @@ const url = `${API_BASE}/api/file/info/${encodeURIComponent(fileId)}`;
 | GET | `/api/system/consistency` | 需要 | 只读一致性检查报告 |
 | GET | `/api/system/link-consistency` | 需要 | 只读链接一致性检查（持久化链接前缀 vs 当前访问前缀） |
 | POST | `/api/system/link-consistency/repair` | 需要 | 口令确认后批量修正持久化链接的访问前缀 |
+
+### 1.7 请求级上下文（多 Bucket / Project 并发）
+
+同一个 HTTP 服务可以同时服务多个 Bucket / Project 上下文（例如 Project01 使用 `pet/images`、Project02 使用 `qing-ling-music/audio`）。客户端在每个 HTTP 请求上携带可选请求头：
+
+```http
+X-OSS-Bucket: pet
+X-OSS-Project: images
+```
+
+- 请求头值按 UTF-8 URL 编码（Bucket/Project 名称可能含中文）；`X-OSS-Project` 只能与 `X-OSS-Bucket` 一起使用，只带 Project 头返回 `400 OSS-001`。
+- 解析优先级：**接口显式参数**（如上传 `project`、大文件 init 的 `project`） > **请求头上下文** > **全局当前上下文**。
+- 带了 `X-OSS-Bucket` 但未带 `X-OSS-Project`：该请求的 Project 为空，**不会回退到全局当前 Project**；需要 Project 的操作必须由接口参数补充，否则返回 `400 OSS-306`（例如只配置桶的客户端上传时需传 `?project=...`、列表需带 Project 头或客户端默认 Project）。
+- 不带任何上下文头：完全沿用全局 `config.current_bucket/current_project`，与旧客户端、浏览器前端、CLI 管道行为一致。
+- 带上下文头的请求不会修改全局当前上下文：
+  - `PUT /api/config/current`、`PUT /api/config`（修改 `current_bucket/current_project` 字段）、`POST /api/bucket/use/{name}`、`POST /api/project/use/{name}` 在带上下文头时返回 `400 OSS-001`；
+  - `POST /api/project/add`、`POST /api/bucket/add` 的请求上下文是当前桶时，按上下文桶/项目操作，不会顺带修改全局当前上下文。
+- 上下文 Bucket 不存在返回 `404 OSS-200`，Project 不存在返回 `404 OSS-204`。
+- 文件接口（上传、URL 上传、列表、大文件 init/list/sessions、信息、预览、下载、删除、批量删除、分享创建）以及 Project 列表/创建/查询/删除均支持请求级上下文；`GET /api/config`、账号、系统诊断、分享列表/下载、头像等仍按全局数据工作。
+- 带上下文头调用文件相关接口时，返回的 `preview_url` / `download_url` 会附加 `?bucket=...&project=...` 查询参数；因此即使全局上下文后续切换，持有该链接仍可访问原文件（仍需 `X-OSS-Token`）。`GET /api/file/preview/...`、`GET /api/file/download/...` 也支持直接传这两个可选查询参数，未传时使用请求头上下文或全局上下文。
+- 管道（IPC）协议不携带请求级上下文，CLI 与管道模式 SDK 始终使用全局当前桶/项目。
 
 ## 2. 认证与账号
 
@@ -624,6 +647,7 @@ Project 操作作用于**当前 Bucket**；没有当前 Bucket 时统一返回 `
 
 - `file_type` 为粗分类：`image` / `text` / `video` / `audio` / `archive` / `pdf` / `office` / `file`。
 - `preview_url`、`download_url` 使用配置的监听 host + 实际端口，路径直接使用原始文件名（未 URL 编码）。跨机/代理场景建议前端改用相对路径 + `file_id` 自行拼接，不要依赖返回的绝对地址。
+- 当请求携带 `X-OSS-Bucket` / `X-OSS-Project` 上下文头时，这两个链接会追加 `?bucket=<b>&project=<p>` 查询参数（值按 UTF-8 URL 编码），脱离请求头也能定位到该请求上下文；不带上下文头时链接格式与旧版完全一致。
 
 ### 5.2 上传文件（multipart）
 
@@ -636,9 +660,9 @@ Content-Type: multipart/form-data; boundary=----...
 ```
 
 - **表单字段名必须是 `file`**。
-- **目标 Bucket 固定为当前配置的 Bucket（`config.current_bucket`）**，本接口不接受 `bucket` 查询参数；即使请求里带了 `?bucket=xxx` 也会被忽略，不会上传到其他桶。
+- **目标 Bucket 取请求上下文中的 Bucket**（`X-OSS-Bucket`），未带上下文头时固定为全局当前配置的 Bucket（`config.current_bucket`）；本接口不接受 `bucket` 查询参数，即使请求里带了 `?bucket=xxx` 也会被忽略。
 - 查询参数可选：
-  - `project`：目标 Project，必须存在于当前 Bucket 下；不传或为空时使用当前 Project（`config.current_project`）。指定 `project` **不会改变**服务端的当前上下文（`current_project` 保持不变），只影响本次上传的落点和判重范围；响应 `FileVO` 的 `bucket` / `project` 是本次实际落点。
+  - `project`：目标 Project，优先级高于请求上下文与当前 Project，必须存在于目标 Bucket 下；不传或为空时使用请求上下文 Project（仅带 `X-OSS-Bucket` 未带 `X-OSS-Project` 时为空，报 `OSS-306`）或全局当前 Project。指定 `project` **不会改变**服务端任何上下文，只影响本次上传的落点和判重范围；响应 `FileVO` 的 `bucket` / `project` 是本次实际落点。
   - `name`：远端文件名，优先于 multipart 中的原始文件名。
 - 不要把 `Content-Type` 手动设成 `multipart/form-data` 而不带 boundary；用浏览器 `FormData` 时不要设置请求头，让浏览器自动生成。
 - 大小上限为 `config.max_upload_size`（默认 50 MiB），超限 `413 OSS-303`。
@@ -780,11 +804,12 @@ X-OSS-Token: <token>
 ### 5.6 预览
 
 ```http
-GET /api/file/preview/{identifier}
+GET /api/file/preview/{identifier}?bucket=pet&project=images   （查询参数可选）
 X-OSS-Token: <token>
 Range: bytes=0-1023            （可选）
 ```
 
+- `bucket` / `project` 可选查询参数用于脱离请求头直接打开带上下文的预览链接；也支持请求头 `X-OSS-Bucket` / `X-OSS-Project`，未提供时按全局当前上下文解析（优先级：查询参数 > 请求头上下文 > 全局当前上下文）。
 - 成功直接返回文件字节流（不是 JSON 信封），`Content-Type` 为对应 MIME，`Content-Disposition: inline`，带 `Accept-Ranges: bytes`。
 - 支持的扩展名（不区分大小写）：
   - 图片：`.png .jpg .jpeg .gif .bmp .webp .svg`
@@ -799,7 +824,7 @@ Range: bytes=0-1023            （可选）
 ### 5.7 下载
 
 ```http
-GET /api/file/download/{identifier}
+GET /api/file/download/{identifier}?bucket=pet&project=images   （查询参数可选）
 X-OSS-Token: <token>
 ```
 
@@ -1636,12 +1661,12 @@ async function downloadFile(fileId, fileName) {
 - 记得用完 `URL.revokeObjectURL` 释放内存；大视频不建议整文件 blob，可在支持的环境用 `fetch` 带 `Range` + `X-OSS-Token` 分片读取，或让网关在转发时注入 token 后直接把 URL 交给 `<video>`。
 - 分享链接 `share_url` 是公开的，可以直接 `<a href={share.share_url}>` 或 `window.open`，不受 token 限制。
 - **头像预览也是公开的**：`user.avatar`（即 `/api/temp/preview/user_avatar.<ext>`）可直接作为 `<img src>` 使用，无需 fetch + blob；上传仍需要 `X-OSS-Token`。重新上传后若浏览器仍显示旧图，可拼接 `?v=<时间戳>` 刷新缓存。
-- 返回的 `preview_url` / `download_url` 是绝对地址（带服务端配置的 host + 实际端口）；如果用户浏览器访问的是网关域名，请改用相对路径 `/api/file/preview/${encodeURIComponent(file.file_id)}`。
+- 返回的 `preview_url` / `download_url` 是绝对地址（带服务端配置的 host + 实际端口）；带请求上下文时还会附带 `?bucket=...&project=...`，建议原样使用或改用相对路径 `/api/file/preview/${encodeURIComponent(file.file_id)}?bucket=...&project=...`（需要 token，见 13.3）。
 
 ### 13.4 其他易踩点
 
 - **删除接口的 `time`**：桶 / 项目 / 分享 / 回收站永久删除 / 清空回收站 / 大文件 abort 都要求查询参数 `time`，漏传是 `400 OSS-001 缺少请求参数：time`；普通文件删除和批量删除不需要。
-- **`name` / `project` 是查询参数**：`/api/file/upload?project=images&name=xxx`，不是 multipart 字段；`name` 不传时用上传文件原本的文件名，`project` 不传时用当前 Project。`bucket` 参数不予支持（传了也会被忽略），目标桶永远是当前配置的桶。
+- **`name` / `project` 是查询参数**：`/api/file/upload?project=images&name=xxx`，不是 multipart 字段；`name` 不传时用上传文件原本的文件名，`project` 不传时使用请求上下文 Project 或全局当前 Project。`bucket` 查询参数不予支持（传了也会被忽略）；如需指定目标桶，使用请求头 `X-OSS-Bucket` / `X-OSS-Project`（见 1.7）。
 - **上传判重**：同 Project 内内容相同返回 `OSS-304`（哪怕文件名不同）；同名不同内容返回 `OSS-105`。前端应给出“已存在相同文件”或“请修改文件名”的提示，而不是盲目自动重试。
 - **大文件是两条独立列表**：`/api/file/list` 只有普通文件，大文件用 `/api/big-file/list`；但 `/api/file/info|preview|download|delete` 对两者都可用，`share/add` 和回收站也统一处理。
 - **删除默认进回收站**：`DELETE /api/file/delete/...` 不是永久删除；永久删除只能通过回收站的 `trash/delete` / `trash/empty`（均需 `force=true`）。

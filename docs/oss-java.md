@@ -29,7 +29,7 @@ SDK 的 Maven 坐标为：
 <dependency>
     <groupId>org.lazy</groupId>
     <artifactId>oss-client-core</artifactId>
-    <version>2.0.0</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
@@ -119,19 +119,18 @@ import org.lazy.oss.sdk.OssClient;
 import java.time.Duration;
 
 OssClientConfig config = OssClientConfig.builder()
-        .pipe()                                  // 或 .http()
-        .pipeName("oss-manager.control")         // HTTP 模式可忽略
-        .baseUrl("http://localhost:4122")        // HTTP 模式使用
+        .http()                                  // 或 .pipe()
+        .host("localhost").port(4122)            // 等价于 .baseUrl("http://localhost:4122")
+        .pipeName("oss-manager.control")         // 仅管道模式使用
         .token("已有令牌")                        // 可选
         .credentials("lazy", "123456")           // 自动登录使用
-        .bucket("pet")
-        .project("images")
+        .bucket("pet")                           // HTTP 模式：客户端固定桶，随每次请求发送
+        .project("images")                       // 可选默认项目，具体函数可覆盖
         .connectTimeout(Duration.ofSeconds(10))
         .requestTimeout(Duration.ofSeconds(30))
         .uploadTimeout(Duration.ofMinutes(30))
         .downloadTimeout(Duration.ofMinutes(30))
         .autoLogin(true)
-        .autoContext(true)
         .build();
 
 OssClient oss = new OssClient(config);           // 或 Oss.connect(config)
@@ -143,18 +142,19 @@ OssClient oss = new OssClient(config);           // 或 Oss.connect(config)
 |---|---|---|
 | `transport` | `HTTP` | `.http()` / `.pipe()` 或 `.transport(...)` |
 | `baseUrl` | `http://localhost:4122` | HTTP 服务地址，末尾 `/` 自动去掉 |
+| `host` / `port` | 无 / 4122 | HTTP 便捷配置；`host` 设置后等价于 `baseUrl=http://host:port` |
 | `pipeName` | `\\.\pipe\oss-manager.control` | 短名称自动补全为全管道路径 |
 | `token` | 无 | 已有 token |
 | `username` / `password` | 无 | 自动登录、续期、改密使用 |
-| `bucket` / `project` | 无 | `autoContext=true` 时自动应用到服务端当前上下文 |
+| `bucket` / `project` | 无 | HTTP 模式：客户端级固定桶与可选默认项目；每次请求通过 `X-OSS-Bucket` / `X-OSS-Project` 发送，**不会**调用全局 `config.set_current`。管道模式禁止配置（只能使用服务端全局当前桶/项目） |
 | `connectTimeout` | 10s | HTTP 连接超时；管道连接重试窗口 |
 | `requestTimeout` | 30s | 普通请求超时 |
 | `uploadTimeout` | 30m | 上传、分片、导入超时 |
 | `downloadTimeout` | 30m | 下载超时 |
 | `autoLogin` | `true` | 首次需要认证且没有 token 时自动登录 |
-| `autoContext` | `true` | 首次需要上下文时自动调用 `config.set_current` |
+| `autoContext` | `true` | 兼容保留；HTTP 模式配置了 `bucket` 后不再调用 `config.set_current` |
 
-如果 HTTP 模式未显式设置 `baseUrl`，使用默认 `http://localhost:4122`。所有超时必须为正数。
+如果 HTTP 模式未显式设置 `baseUrl`/`host`，使用默认 `http://localhost:4122`。所有超时必须为正数。
 
 ### 3.2 环境变量
 
@@ -163,6 +163,8 @@ OssClient oss = new OssClient(config);           // 或 Oss.connect(config)
 | 环境变量 | 对应配置 |
 |---|---|
 | `OSS_BASE_URL` | `baseUrl` |
+| `OSS_HOST` | `host` |
+| `OSS_PORT` | `port` |
 | `OSS_PIPE` | `pipeName` |
 | `OSS_TOKEN` | `token` |
 | `OSS_USERNAME` | `username` |
@@ -176,15 +178,42 @@ OssClient oss = new OssClient(config);           // 或 Oss.connect(config)
 OssClient oss = new OssClient(OssClientConfig.builder().pipe().build());
 ```
 
-### 3.3 自动登录与自动上下文
+### 3.3 认证与上下文（3.0.0 起）
 
 - 没有 token、`autoLogin=true` 且配置了用户名密码时，第一次调用需要认证的方法会自动执行 `user.login`。
 - 服务端返回 `OSS-018/019`（未登录/token 失效）且配置了用户名密码时，SDK 会重新登录并重试一次。
-- `autoContext=true` 且配置了 `bucket` 时，第一次需要上下文的调用会自动设置当前桶/项目：
-  - 需要项目的调用（项目列表、文件上传/列表/删除、回收站、分享等）会同时应用 `bucket` 和 `project`。
-  - 只依赖桶的调用先应用桶；有项目配置时，后续需要项目时会再设置项目。
-  - `useBucket`/`useProject`/`setCurrent` 成功后认为上下文已显式设置，后续不会被自动上下文覆盖。
-  - `login`/`createUser`/`resetUser`/第二次修改密码（数据被删除）后会重置上下文标记，下一次需要上下文的调用重新应用配置值。
+
+**HTTP 模式的上下文**：
+
+- 配置了 `bucket` 时，每个 HTTP 请求自动携带 `X-OSS-Bucket`（和配置的 `X-OSS-Project`，若有），请求级上下文互不影响；**不会**调用全局 `config.set_current`，也不会改变服务端全局当前上下文。
+- 未配置 `bucket` 时，不发送上下文请求头，完全使用服务端全局当前桶/项目（兼容旧行为，仍可用 `useBucket`/`useProject`/`setCurrent` 修改全局上下文）。
+- 只配置 `bucket` 不配置 `project` 时，只发送 `X-OSS-Bucket`；需要 Project 的操作必须在具体函数里补 `project` 参数，否则服务端返回 `OSS-306`；不会回退到全局 Project。
+- 具体函数传入的 `project` 只覆盖本次请求，不改变客户端默认 `project`，也不影响其他线程。
+- 配置了 `bucket` 的 HTTP 客户端调用 `useBucket`/`useProject`/`setCurrent` 会直接返回 `OSS-001`（禁止修改服务端全局上下文）。
+
+**管道模式的上下文**：
+
+- 管道模式始终使用服务端全局当前桶/项目，协议不携带请求级上下文。
+- 管道模式下配置 `bucket`/`project` 会在创建 `OssClient` 时抛出 `IllegalArgumentException`。
+- 多 Bucket / Project 并发访问请使用 HTTP 模式，为每个上下文创建一个 `OssClient`。
+
+```java
+// 两个独立上下文（类似 JDBC 多连接/多数据库），可并发使用
+OssClient project01 = new OssClient(OssClientConfig.builder()
+        .http().host("192.168.31.50").port(4122)
+        .credentials("lazy", "123456")
+        .bucket("pet").project("images")
+        .build());
+OssClient project02 = new OssClient(OssClientConfig.builder()
+        .http().host("192.168.31.50").port(4122)
+        .credentials("lazy", "123456")
+        .bucket("qing-ling-music").project("audio")
+        .build());
+
+// 具体函数临时选择项目，只影响本次请求
+project01.listFiles(1, 20, "name", null, "banner").orThrow();
+project02.getFile("song.mp3", "audio").orThrow();
+```
 
 服务端是**单账号**模型：`createUser` 只在没有账号且文件库为空时成功；如果已经存在账号，请直接登录。服务端也不再默认创建 `lazy/123456` 和 `pet/images`。
 
@@ -268,47 +297,46 @@ System.out.println(changed.dataDeleted());
 | `getBucket(name)` | 桶详情 |
 | `useBucket(name)` | 切换当前桶（服务端会清空当前项目） |
 | `deleteBucket(name, force)` | 删除桶；非空必须 `force=true` |
-| `listProjects()` / `listProjects(page, size)` | 当前桶的项目分页 |
-| `createProject(name)` | 在当前桶创建项目 |
+| `listProjects()` / `listProjects(page, size)` | 客户端上下文桶（未配置 bucket 时为服务端全局当前桶）的项目分页 |
+| `createProject(name)` | 在当前上下文的桶下创建项目 |
 | `getProject(name)` | 项目详情 |
-| `useProject(name)` | 切换当前项目 |
+| `useProject(name)` | 切换服务端全局当前项目（配置了客户端 bucket 的 HTTP 客户端不可用，返回 `OSS-001`） |
 | `deleteProject(name, force)` | 删除项目；非空必须 `force=true` |
-| `setCurrent(bucket, project)` | 直接设置当前上下文（`config.set_current`） |
+| `setCurrent(bucket, project)` | 设置服务端全局当前上下文（配置了客户端 bucket 的 HTTP 客户端不可用） |
 
-默认情况下业务请求依赖服务端的“当前桶+当前项目”。如果你显式用了 `useBucket`/`useProject`/`setCurrent`，它们会覆盖配置中的自动上下文。
+HTTP 模式配置了 `bucket` 时，桶/项目操作使用该客户端上下文，不依赖服务端全局当前上下文；未配置 `bucket` 的 HTTP 客户端与管道模式仍使用全局当前上下文，`useBucket`/`useProject`/`setCurrent` 可正常切换。
 
 ### 5.4 普通文件
 
 | 方法 | 说明 |
 |---|---|
-| `upload(Path)` / `upload(Path, name)` | 上传本地文件到当前桶 + 当前项目 |
-| `upload(Path, name, project)` / `uploadToProject(Path, project)` | 上传本地文件到当前桶的指定项目（桶不能指定） |
-| `upload(fileName, byte[])` / `upload(fileName, byte[], name)` | 上传内存字节到当前桶 + 当前项目 |
-| `upload(fileName, byte[], name, project)` / `uploadToProject(fileName, byte[], project)` | 上传内存字节到当前桶的指定项目（桶不能指定） |
-| `uploadUrl(url)` / `uploadUrl(url, fileName)` | 服务端按 URL 拉取并保存文件 |
+| `upload(Path)` / `upload(Path, name)` | 上传本地文件到客户端上下文的桶 + 默认项目（无客户端上下文时用全局当前上下文） |
+| `upload(Path, name, project)` / `uploadToProject(Path, project)` | 上传本地文件到客户端桶的指定项目（只覆盖本次请求的 project，桶不能按次指定） |
+| `upload(fileName, byte[])` / `upload(fileName, byte[], name)` | 上传内存字节到客户端上下文的桶 + 默认项目 |
+| `upload(fileName, byte[], name, project)` / `uploadToProject(fileName, byte[], project)` | 上传内存字节到客户端桶的指定项目（只覆盖本次请求的 project） |
+| `uploadUrl(url)` / `uploadUrl(url, fileName)` / `uploadUrl(url, fileName, project)` | 服务端按 URL 拉取并保存文件；`project` 可覆盖本次请求项目 |
 | `verifyPassword(password)` | 校验当前账号口令（批量上传/危险操作前确认；返回值 `PasswordVerifyInfo(valid, message)`）；空口令 `OSS-001`，错口令 `OSS-020` |
 | `listFiles()` / `listFiles(page, size)` / `listFiles(page, size, sort, search)` | 普通文件分页；`sort` 支持 `name/size/id` |
-| `listBigFiles()` / `listBigFiles(page, size, sort, search)` | 只列出大文件记录 |
-| `getFile(identifier)` | 文件 ID 或文件名（在当前桶/项目内查找） |
-| `deleteFile(identifier)` | 删除到回收站 |
-| `deleteFiles(List<String> identifiers)` | 批量删除，最多 100 项，返回部分成功结果 |
-| `preview(identifier)` | 读取预览字节，**仅 HTTP**；管道返回 `OSS-800` |
-| `download(identifier, Path target)` | 下载到本地文件并覆盖已存在目标 |
+| `listFiles(page, size, sort, search, project)` | 指定本次请求的项目（仅覆盖本次） |
+| `listBigFiles()` / `listBigFiles(page, size, sort, search)` / `listBigFiles(..., project)` | 只列出大文件记录；支持本次请求 project 覆盖 |
+| `getFile(identifier)` / `getFile(identifier, project)` | 文件 ID 或文件名（在客户端上下文的桶/项目内查找） |
+| `deleteFile(identifier)` / `deleteFile(identifier, project)` | 删除到回收站 |
+| `deleteFiles(List<String> identifiers)` / `deleteFiles(identifiers, project)` | 批量删除，最多 100 项，返回部分成功结果 |
+| `preview(identifier)` / `preview(identifier, project)` | 读取预览字节，**仅 HTTP**；管道返回 `OSS-800` |
+| `download(identifier, Path target)` / `download(identifier, target, project)` | 下载到本地文件并覆盖已存在目标 |
 | `importBigFile(Path)` / `importBigFile(Path, name, md5)` | 直接把服务端本机文件登记为大文件，**仅管道**；HTTP 返回 `OSS-800` |
 
-`identifier` 既可以是 `oss-file-...` / `oss-big-file-...` 文件 ID，也可以是文件名。文件名只在当前桶和当前项目内解析，所以 `autoContext` 或显式 `useProject` 很重要。
+`identifier` 既可以是 `oss-file-...` / `oss-big-file-...` 文件 ID，也可以是文件名。文件名只在目标桶和项目内解析：HTTP 配置了 `bucket` 时由请求上下文决定；未配置 `bucket` 或管道模式则依赖服务端全局当前上下文。
 
 ```java
-// 上传到当前桶 + 当前项目
+// 上传到客户端配置的桶 + 默认项目
 FileInfo saved = oss.upload(Path.of("D:/data/a.txt"), "a.txt").orThrow();
 
-// 上传到当前桶下的指定项目（project 可选；bucket 固定用当前配置的桶，SDK 不提供指定 bucket 的参数）
+// 上传到客户端桶下的指定项目（project 覆盖本次请求；桶由 OssClientConfig.bucket 固定）
 FileInfo toOther = oss.upload(Path.of("D:/data/a.txt"), "a.txt", "other").orThrow();
-FileInfo toOther2 = oss.uploadToProject(Path.of("D:/data/a.txt"), "other").orThrow();
 FileInfo bytesToOther = oss.upload("note.txt", bytes, null, "other").orThrow();
-FileInfo bytesToOther2 = oss.uploadToProject("note.txt", bytes, "other").orThrow();
-// project 必须已存在于当前桶下；不存在的项目返回 OSS-204；
-// 指定 project 只影响本次上传的落点与判重范围，不会改变服务端当前上下文。
+// project 必须已存在于客户端桶下；不存在的项目返回 OSS-204；
+// 指定 project 只影响本次请求的落点与判重范围，不会改变客户端默认配置或服务端全局上下文。
 ```
 
 // 批量/危险操作前校验当前账号口令（例如本地文件夹批量上传前的确认；不影响当前 token）
@@ -342,8 +370,8 @@ FileDeleteInfo deleted = oss.deleteFile(found.fileId()).orThrow();
 
 | 方法 | 说明 |
 |---|---|
-| `uploadBig(Path)` / `uploadBig(Path, name, chunkSize)` | 计算 MD5、初始化会话、按分片上传、完成；返回 `BigFileCompleteInfo` |
-| `initBigFile(fileName, size, md5, chunkSize)` | 初始化大文件上传会话 |
+| `uploadBig(Path)` / `uploadBig(Path, name, chunkSize)` / `uploadBig(Path, name, chunkSize, project)` | 计算 MD5、初始化会话、按分片上传、完成；返回 `BigFileCompleteInfo`；`project` 只覆盖初始化请求的目标项目 |
+| `initBigFile(fileName, size, md5, chunkSize)` / `initBigFile(..., project)` | 初始化大文件上传会话；`project` 仅覆盖本次请求 |
 | `bigFileStatus(uploadId)` | 会话状态（已上传/缺失分片） |
 | `uploadBigChunk(uploadId, index, byte[] data)` | 上传一个分片；HTTP 为 multipart，管道为 base64 请求 |
 | `completeBigFile(uploadId)` | 合并分片并生成大文件记录 |
@@ -375,9 +403,9 @@ FileInfo big = complete.file();
 
 | 方法 | 说明 |
 |---|---|
-| `createShare(identifier, expireDays, maxDownloads)` | 按文件 ID 或文件名创建分享 |
-| `createShareByFileId(fileId, expireDays, maxDownloads)` | 明确按文件 ID |
-| `createShareByFileName(fileName, expireDays, maxDownloads)` | 明确按文件名 |
+| `createShare(identifier, expireDays, maxDownloads)` / `createShare(..., project)` | 按文件 ID 或文件名创建分享；`project` 仅覆盖本次请求 |
+| `createShareByFileId(fileId, expireDays, maxDownloads[, project])` | 明确按文件 ID |
+| `createShareByFileName(fileName, expireDays, maxDownloads[, project])` | 明确按文件名 |
 | `listShares()` / `listShares(page, size)` | 有效分享分页 |
 | `getShare(shareId)` | 分享详情 |
 | `deleteShare(shareId, force)` | 删除分享；必须传 `force=true` |
@@ -441,7 +469,7 @@ oss.deleteShare(share.shareId(), true).orThrow();
 - **HTTP 401**：HTTP 模式认证失败，服务端只接受 `X-OSS-Token`；SDK 已自动处理响应头。
 - **管道连接失败**：确认服务正在运行、管道名称一致、操作系统为 Windows，并检查 `OSS_PIPE` 或服务端 `--oss.ipc.pipe`。
 - **特殊字符文件名**：SDK 的 HTTP 传输会对 URL 路径段编码；服务端对文件名 URL 也会容错解码。服务端记录里的展示用 URL 仍按项目既有约定生成（原始文件名，不保证浏览器直接可点）。
-- **`autoContext` 没生效**：确认配置了 `bucket`（和需要项目时的 `project`），且没有先用 `useBucket`/`useProject`/`setCurrent` 显式改变上下文。
+- **`autoContext` 没生效**：HTTP 模式配置 `bucket` 后不再调用 `config.set_current`，而是每次请求带 `X-OSS-Bucket`/`X-OSS-Project` 请求头；请确认服务端为 3.0.0+（旧服务端会忽略这些请求头）。管道模式始终使用服务端全局当前上下文。
 
 ## 8. 完整示例
 
@@ -459,7 +487,6 @@ public class OssDemo {
                 .bucket("pet")
                 .project("images")
                 .requestTimeout(Duration.ofSeconds(30))
-                .autoContext(true)
                 .build())) {
 
             oss.login().orThrow();                    // 显式登录

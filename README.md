@@ -24,13 +24,14 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 | 大文件分片上传（`/api/big-file/`） | ✅ |
 | 运行中动态修改普通文件 / URL 上传上限（`max_upload_size`） | ✅ |
 | 数据一致性检查（只读检测与异常报告） | ✅ |
+| HTTP 请求级上下文：`X-OSS-Bucket` / `X-OSS-Project` 多桶多项目并发（管道/CLI 仍用全局当前上下文） | ✅ |
 | 本机 IPC 命名管道（供独立 `oss-manager-cli.exe` 调用，不经过 HTTP） | ✅ |
 
 ## 运行目录（jar 与 start.bat 放同一目录）
 
 ```text
 <数据根>/
-├── oss-manager-2.0.0.jar
+├── oss-manager-3.0.0.jar
 ├── start.bat
 ├── data/
 │   └── oss.db            SQLite 数据库（唯一存储：配置 + 全部业务索引）
@@ -58,7 +59,7 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 
 # 部署到测试目录
 $dst = 'D:\Data\Temp\CPPLangProjectTest\oss'
-copy target\oss-manager-2.0.0.jar $dst -Force
+copy target\oss-manager-3.0.0.jar $dst -Force
 copy start.bat $dst -Force
 
 # 启动（首次启动自动建目录与 data/oss.db；不创建账号、Bucket 或 Project）
@@ -135,14 +136,14 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 
 ## 文件上传规则（基础版）
 
-- 上传：`POST /api/file/upload`，`multipart/form-data`，文件字段名 `file`；可选查询参数 `project`、`name`；目标桶固定为当前配置的 Bucket（不支持指定 `bucket`，传了会被忽略）；
-- 本地文件夹批量上传：由前端选择本地文件夹后逐个调用普通上传接口（固定当前桶+当前项目；不保留子目录结构）；执行前用 `POST /api/user/verify-password`（JSON `{"password":"当前账号口令"}`，需要 token）校验口令，口令错误 `401 OSS-020`、为空 `400 OSS-001`；服务端不提供扫描客户端本地目录的接口；
+- 上传：`POST /api/file/upload`，`multipart/form-data`，文件字段名 `file`；可选查询参数 `project`、`name`；目标桶取请求级上下文（`X-OSS-Bucket`，无上下文头时用全局当前 Bucket）；不支持 `bucket` 查询参数（传了会被忽略）；
+- 本地文件夹批量上传：由前端选择本地文件夹后逐个调用普通上传接口（全局当前桶+当前项目；不保留子目录结构）；执行前用 `POST /api/user/verify-password`（JSON `{"password":"当前账号口令"}`，需要 token）校验口令，口令错误 `401 OSS-020`、为空 `400 OSS-001`；服务端不提供扫描客户端本地目录的接口；
 - URL 上传：`POST /api/file/upload-url`，JSON 请求体：
   ```json
   {"url":"https://example.com/a.txt","file_name":"可选"}
   ```
   服务端下载 `http://` / `https://` 来源后按普通文件入库（写入 `data/oss.db` 的 `files` 表，ID 为 `oss-file-YYYYMMDD-N`）；
-  目标固定为**当前 Bucket + 当前 Project**，请求里的 `bucket` / `project` 字段会被忽略；
+  目标为请求级上下文（`X-OSS-Bucket` / `X-OSS-Project`，无头时用全局当前 Bucket + Project），请求体里的 `bucket` / `project` 字段不参与解析；
   `file_name` 优先，留空时取请求 `url` 路径最后一段（先解码百分号，返回的 `preview_url` / `download_url` 仍保留原始文件名）；
   `file_name` 可不写扩展名：优先沿用 URL 路径最后一段的后缀，URL 无后缀（如 hash 链接）时按下载内容的文件头自动识别并补全（如 JPEG → `.jpg`、PNG → `.png`；支持 jpg/png/gif/bmp/webp/wav/pdf/zip/gz/rar/7z/mp4/mp3/ogg/flac），无法识别时保持原名；
   也可额外传 `extension`（如 `"webp"` / `".jpg"`）显式指定扩展名：仅当 `file_name` 有值且没带后缀时拼接到文件名末尾，`file_name` 为空时忽略该参数；
@@ -150,7 +151,7 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
   来源非法 / 协议不支持 / 带用户名密码返回 `OSS-300`，HTTP 非 200、连接失败、下载长度不符或非 identity 压缩返回 `OSS-301`，超时返回 `OSS-302`；
   与普通上传共用内容判重（`OSS-304`）和同名冲突（`OSS-105`）规则；
 - `name` 优先于 multipart 里的原始文件名；
-- 作用域：默认当前 Bucket / Project，也可以显式指定；
+- 作用域：范围是“当前 Bucket / Project”，可以是 HTTP 请求头上下文或全局当前上下文；`project` 参数可覆盖单次请求项目；
 - 上限：`data/oss.db` 的 `config` 表 `max_upload_size`（默认 50MB），超过返回 `OSS-303`；
 - 运行中可通过 `PUT /api/config/max-upload-size` 修改这个上限：请求体可以是
   `{"max_upload_size":"10MB"}` 或 `{"max_upload_size":10485760}`；支持纯字节以及
@@ -319,6 +320,23 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 
 下表除标注“公开”的接口外，都需要认证令牌（见上节）。
 
+### HTTP 请求级上下文（多 Bucket / Project 并发）
+
+同一个 HTTP 服务可同时服务多个 Bucket / Project（如 `pet/images` 与 `qing-ling-music/audio`）。HTTP 请求可携带可选请求头（值为 UTF-8 URL 编码）：
+
+```http
+X-OSS-Bucket: pet
+X-OSS-Project: images
+```
+
+- 优先级：接口显式参数（如上传 `project`） > 请求头上下文 > 全局当前上下文（`data/oss.db` 的 `config` 表）。
+- 带了 `X-OSS-Bucket` 但未带 `X-OSS-Project` 时，请求的 Project 为空、不会回退全局 Project；需要项目时由接口参数补充，否则 `OSS-306`。
+- 不带任何上下文头的请求保持旧行为，使用全局当前桶/项目；`PUT /api/config/current`、`bucket/use`、`project/use` 等全局切换接口不受影响。
+- 带上下文头时，禁止修改全局当前上下文（`config/current`、`config` 当前字段、`bucket/use`、`project/use` 返回 `OSS-001`）。
+- 带上下文头返回的 `preview_url` / `download_url` 会附带 `?bucket=...&project=...`；`/api/file/preview|download` 也支持这两个可选查询参数（见 `docs/oss-manager-api.md` 第 1.7 节）。
+- CLI 与 IPC 管道不携带请求级上下文，始终使用全局当前桶/项目。
+- SDK：HTTP 模式每个 `OssClient` 配置自己的 `bucket`/`project` 后，在每次请求携带上述头，不再调用 `config.set_current`；未配置 `bucket` 的客户端回退全局当前上下文；管道模式始终使用全局当前上下文。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/system/ping` | 公开；存活探测，`data` 返回 `"服务正常"` |
@@ -348,12 +366,12 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 | POST | `/api/user/login` | 公开；登录 `{"username":"lazy","password":"123456"}`，返回令牌 |
 | POST | `/api/user/token/renew` | 需要令牌；口令续期并轮换令牌；过期请重新登录 |
 | POST | `/api/user/verify-password` | 需要令牌；校验当前账号口令，用于本地文件夹批量上传等操作前确认 |
-| POST | `/api/file/upload` | 基础上传（multipart，字段 `file`，可选查询参数 `project` / `name`；桶固定为当前配置的桶，传 `bucket` 会被忽略） |
-| POST | `/api/file/upload-url` | URL 上传（JSON：`url`、可选 `file_name`；目标固定为当前 Bucket + Project） |
-| GET | `/api/file/list?page=1&size=10&sort=name&search=xxx` | 当前 Bucket + 当前 Project 的文件分页列表；支持搜索、排序 |
+| POST | `/api/file/upload` | 基础上传（multipart，字段 `file`，可选查询参数 `project` / `name`；目标桶取请求上下文 `X-OSS-Bucket` 或全局当前桶，传 `bucket` 查询参数会被忽略） |
+| POST | `/api/file/upload-url` | URL 上传（JSON：`url`、可选 `file_name`；目标取请求上下文或全局当前 Bucket + Project） |
+| GET | `/api/file/list?page=1&size=10&sort=name&search=xxx` | 上下文 Bucket + Project 的文件分页列表；支持搜索、排序 |
 | GET | `/api/file/info/{file_id或文件名}` | 文件信息 |
-| GET | `/api/file/preview/{file_id或文件名}` | 预览（图片/文本/PDF/视频/音频；音视频支持 Range 拖动） |
-| GET | `/api/file/download/{file_id或文件名}` | 下载文件内容（attachment） |
+| GET | `/api/file/preview/{file_id或文件名}` | 预览（可选查询参数 `bucket`/`project`；图片/文本/PDF/视频/音频；音视频支持 Range 拖动） |
+| GET | `/api/file/download/{file_id或文件名}` | 下载文件内容（attachment；可选查询参数 `bucket`/`project`） |
 | DELETE | `/api/file/delete/{file_id或文件名}` | 软删除（移入 `trash/.files/<bucket>/<project>/<file_id>/`） |
 | POST | `/api/file/delete-batch` | 批量软删除（JSON `identifiers`，最多 100 个，逐项返回成功/失败） |
 | POST | `/api/big-file/init` | 初始化大文件上传会话 |
@@ -468,13 +486,13 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 |---|---|
 | `oss-manager.name` | `oss-manager` |
 | `oss-manager.author` | `lazy` |
-| `oss-manager.version` | `2.0.0` |
+| `oss-manager.version` | `3.0.0` |
 
 ```text
      ████     ████
     ░██░██   ██░██                                       █████
     ...
-    :: oss-manager  v2.0.0 ::
+    :: oss-manager  v3.0.0 ::
     作者 lazy    Spring Boot 4.2.0    Java 25
     监听 localhost:4122    数据根 D:\Data\Temp\CPPLangProjectTest\oss
 ```

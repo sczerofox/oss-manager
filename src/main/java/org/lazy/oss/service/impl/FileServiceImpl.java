@@ -3,6 +3,7 @@ package org.lazy.oss.service.impl;
 import org.lazy.oss.common.error.ErrorCode;
 import org.lazy.oss.common.log.Log;
 import org.lazy.oss.config.BaseUrlProvider;
+import org.lazy.oss.config.ContextResolver;
 import org.lazy.oss.data.vo.FileBatchDeleteVO;
 import org.lazy.oss.data.vo.FileDeleteVO;
 import org.lazy.oss.data.vo.FileVO;
@@ -65,6 +66,7 @@ public class FileServiceImpl implements FileService {
     private final ConfigService configService;
     private final FileStorage storage;
     private final BaseUrlProvider urls;
+    private final ContextResolver contextResolver;
     private final RemoteFileDownloader remoteFileDownloader;
 
     /** 串行化「读 file.json → 判重 → 分配 id → 写回」。 */
@@ -75,6 +77,7 @@ public class FileServiceImpl implements FileService {
                            FileCatalog fileCatalog,
                            TrashRepository trashRepository,
                            ConfigService configService, FileStorage storage, BaseUrlProvider urls,
+                           ContextResolver contextResolver,
                            RemoteFileDownloader remoteFileDownloader) {
         this.paths = paths;
         this.scanner = scanner;
@@ -84,6 +87,7 @@ public class FileServiceImpl implements FileService {
         this.configService = configService;
         this.storage = storage;
         this.urls = urls;
+        this.contextResolver = contextResolver;
         this.remoteFileDownloader = remoteFileDownloader;
     }
 
@@ -590,27 +594,18 @@ public class FileServiceImpl implements FileService {
     }
 
     private String resolveBucket(String bucket, ConfigEntity config) {
-        String value = (bucket == null || bucket.isBlank()) ? config.currentBucket() : bucket;
-        if (value == null || value.isBlank()) {
-            throw new BizException(ErrorCode.NO_CURRENT_BUCKET);
-        }
-        return scanner.canonicalBucket(value)
-                .orElseThrow(() -> new BizException(ErrorCode.BUCKET_NOT_FOUND, "Bucket 不存在：" + value));
+        return contextResolver.resolveBucket(bucket, config);
     }
 
     private String resolveProject(String bucket, String project, ConfigEntity config) {
-        String value = (project == null || project.isBlank()) ? config.currentProject() : project;
-        if (value == null || value.isBlank()) {
-            throw new BizException(ErrorCode.NO_CURRENT_PROJECT);
-        }
-        return scanner.canonicalProject(bucket, value)
-                .orElseThrow(() -> new BizException(ErrorCode.PROJECT_NOT_FOUND, "Project 不存在：" + value));
+        return contextResolver.resolveProject(bucket, project, config);
     }
 
     private FileVO toVO(FileRecord record) {
         return new FileVO(record.fileId(), record.fileName(), record.bucket(), record.project(),
                 record.size(), record.md5(), record.extension(), record.fileType(),
-                urls.filePreviewUrl(record.fileName()), urls.fileDownloadUrl(record.fileName()));
+                urls.filePreviewUrl(record.fileName(), record.bucket(), record.project()),
+                urls.fileDownloadUrl(record.fileName(), record.bucket(), record.project()));
     }
 
     private static String md5Of(Path source) {

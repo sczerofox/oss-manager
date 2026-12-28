@@ -1,6 +1,8 @@
 package org.lazy.oss.service.impl;
 
 import org.lazy.oss.common.error.ErrorCode;
+import org.lazy.oss.config.ContextResolver;
+import org.lazy.oss.config.RequestContext;
 import org.lazy.oss.data.vo.PageVO;
 import org.lazy.oss.data.vo.ProjectDeleteVO;
 import org.lazy.oss.data.vo.ProjectVO;
@@ -37,6 +39,7 @@ public class ProjectServiceImpl implements ProjectService {
 
     private final DataRootPaths paths;
     private final RepositoryScanner scanner;
+    private final ContextResolver contextResolver;
     private final ConfigService configService;
     private final FileCatalog fileCatalog;
     private final TrashRepository trashRepository;
@@ -44,12 +47,14 @@ public class ProjectServiceImpl implements ProjectService {
 
     private final Object lock = new Object();
 
-    public ProjectServiceImpl(DataRootPaths paths, RepositoryScanner scanner, ConfigService configService,
+    public ProjectServiceImpl(DataRootPaths paths, RepositoryScanner scanner,
+                              ContextResolver contextResolver, ConfigService configService,
                               FileCatalog fileCatalog,
                               TrashRepository trashRepository,
                               FileStorage storage) {
         this.paths = paths;
         this.scanner = scanner;
+        this.contextResolver = contextResolver;
         this.configService = configService;
         this.fileCatalog = fileCatalog;
         this.trashRepository = trashRepository;
@@ -63,7 +68,7 @@ public class ProjectServiceImpl implements ProjectService {
         List<ProjectVO> views = new ArrayList<>();
         for (String project : scanner.projects(bucket)) {
             views.add(new ProjectVO(project,
-                    project.equalsIgnoreCase(config.currentProject()),
+                    project.equalsIgnoreCase(contextResolver.currentProjectOrGlobal(config)),
                     paths.projectDir(bucket, project).toString()));
         }
         return page(views, page, size);
@@ -89,7 +94,7 @@ public class ProjectServiceImpl implements ProjectService {
 
         ConfigEntity config = configService.get();
         boolean becameCurrent = false;
-        if (config.currentProject().isBlank()) {
+        if (!RequestContext.active() && config.currentProject().isBlank()) {
             configService.updateCurrent(bucket, project);
             becameCurrent = true;
         }
@@ -98,6 +103,10 @@ public class ProjectServiceImpl implements ProjectService {
 
     @Override
     public ProjectVO use(String projectName) {
+        if (RequestContext.active()) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT,
+                    "携带客户端上下文请求头时不能切换全局当前项目");
+        }
         String bucket = currentBucket();
         String project = requireProject(bucket, projectName);
         configService.updateCurrent(bucket, project);
@@ -109,7 +118,8 @@ public class ProjectServiceImpl implements ProjectService {
         String bucket = currentBucket();
         String project = requireProject(bucket, projectName);
         ConfigEntity config = configService.get();
-        return new ProjectVO(project, project.equalsIgnoreCase(config.currentProject()),
+        return new ProjectVO(project, project.equalsIgnoreCase(
+                contextResolver.currentProjectOrGlobal(config)),
                 paths.projectDir(bucket, project).toString());
     }
 
@@ -198,14 +208,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     private String currentBucket() {
-        ConfigEntity config = configService.get();
-        String bucket = config.currentBucket();
-        if (bucket == null || bucket.isBlank()) {
-            throw new BizException(ErrorCode.NO_CURRENT_BUCKET);
-        }
-        return scanner.canonicalBucket(bucket)
-                .orElseThrow(() -> new BizException(ErrorCode.BUCKET_NOT_FOUND,
-                        "Bucket 不存在：" + bucket));
+        return contextResolver.resolveBucket(null, configService.get());
     }
 
     private String requireProject(String bucket, String projectName) {

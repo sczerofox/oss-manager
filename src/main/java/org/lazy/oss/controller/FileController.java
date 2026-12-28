@@ -3,6 +3,7 @@ package org.lazy.oss.controller;
 import jakarta.servlet.http.HttpServletResponse;
 import org.lazy.oss.common.ApiResponse;
 import org.lazy.oss.common.error.ErrorCode;
+import org.lazy.oss.config.RequestContext;
 import org.lazy.oss.data.dto.DeleteFilesRequest;
 import org.lazy.oss.data.dto.UploadUrlRequest;
 import org.lazy.oss.exception.BizException;
@@ -94,8 +95,11 @@ public class FileController {
      */
     @GetMapping("/preview/{identifier}")
     public void preview(@PathVariable String identifier,
+                        @RequestParam(required = false) String bucket,
+                        @RequestParam(required = false) String project,
                         @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader,
                         HttpServletResponse response) throws IOException {
+        applyQueryContext(bucket, project);
         FileService.Download download = fileService.download(identifier);
         String fileName = download.record().fileName();
         String mime = FileTypeUtils.mimeTypeOf(fileName);
@@ -162,7 +166,10 @@ public class FileController {
     }
 
     @GetMapping("/download/{identifier}")
-    public ResponseEntity<Resource> download(@PathVariable String identifier) {
+    public ResponseEntity<Resource> download(@PathVariable String identifier,
+                                             @RequestParam(required = false) String bucket,
+                                             @RequestParam(required = false) String project) {
+        applyQueryContext(bucket, project);
         FileService.Download download = fileService.download(identifier);
         ContentDisposition disposition = ContentDisposition.attachment()
                 .filename(download.record().fileName(), StandardCharsets.UTF_8)
@@ -193,5 +200,14 @@ public class FileController {
     @GetMapping("/info/{identifier}")
     public ApiResponse info(@PathVariable String identifier) {
         return ApiResponse.ok(fileService.get(identifier));
+    }
+
+    /** 预览/下载链接上的可选 bucket/project 参数：覆盖请求上下文，便于脱离请求头直接打开链接。 */
+    private static void applyQueryContext(String bucket, String project) {
+        if (bucket != null && !bucket.isBlank()) {
+            RequestContext.set(bucket.trim(), project == null ? "" : project.trim());
+        } else if (project != null && !project.isBlank() && RequestContext.active()) {
+            RequestContext.set(RequestContext.bucket(), project.trim());
+        }
     }
 }

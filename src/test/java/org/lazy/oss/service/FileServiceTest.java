@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lazy.oss.common.error.ErrorCode;
 import org.lazy.oss.config.BaseUrlProvider;
+import org.lazy.oss.config.ContextResolver;
 import org.lazy.oss.config.OssProperties;
 import org.lazy.oss.data.vo.FileVO;
 import org.lazy.oss.data.vo.PageVO;
@@ -235,9 +236,10 @@ class FileServiceTest {
         FileStorage storage = new FileStorage(paths);
         BaseUrlProvider urls = new BaseUrlProvider(new MockEnvironment().withProperty("server.port", "4122"));
         FileCatalog catalog = new FileCatalog(indexRepo, bigFileRepo);
-        FileServiceImpl files = new FileServiceImpl(paths, new RepositoryScanner(paths),
+        RepositoryScanner scanner = new RepositoryScanner(paths);
+        FileServiceImpl files = new FileServiceImpl(paths, scanner,
                 indexRepo, catalog, trashRepo, configService, storage, urls,
-                new RemoteFileDownloader(storage));
+                new ContextResolver(scanner), new RemoteFileDownloader(storage));
         return new Ctx(paths, files, indexRepo);
     }
 

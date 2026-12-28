@@ -2,7 +2,7 @@
 
 `oss-spring-boot-starter` 把 oss-manager 的 Java SDK 封装成 Spring Boot 自动配置：引入依赖并写好 `oss.*` 配置后，业务代码直接注入 `OssClient` 即可使用，不需要手工创建客户端、拼接 URL 或处理 token 头。
 
-> 适用版本：SDK `org.lazy:oss-spring-boot-starter:2.0.0`（基于 Spring Boot 3.3.5 / Java 17 构建）。需要服务端 oss-manager 已启动并可访问（默认 `http://localhost:4122`）。
+> 适用版本：SDK `org.lazy:oss-spring-boot-starter:3.0.0`（基于 Spring Boot 3.3.5 / Java 17 构建）。需要服务端 oss-manager 已启动并可访问（默认 `http://localhost:4122`）。
 
 ---
 
@@ -33,8 +33,8 @@ mvnw.cmd -f sdk\pom.xml clean install
 
 | 模块 | groupId:artifactId:version | 说明 |
 |---|---|---|
-| 核心客户端 | `org.lazy:oss-client-core:2.0.0` | HTTP / Windows 命名管道传输、模型、结果类型 |
-| Spring Boot Starter | `org.lazy:oss-spring-boot-starter:2.0.0` | 自动配置、属性绑定、异常处理、健康检查 |
+| 核心客户端 | `org.lazy:oss-client-core:3.0.0` | HTTP / Windows 命名管道传输、模型、结果类型 |
+| Spring Boot Starter | `org.lazy:oss-spring-boot-starter:3.0.0` | 自动配置、属性绑定、异常处理、健康检查 |
 
 > 若公司使用私服，把 `sdk/pom.xml` 下的两个产物 `deploy` 到私服即可，业务项目依赖坐标不变。
 
@@ -46,14 +46,14 @@ Maven：
 <dependency>
     <groupId>org.lazy</groupId>
     <artifactId>oss-spring-boot-starter</artifactId>
-    <version>2.0.0</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
 Gradle：
 
 ```groovy
-implementation 'org.lazy:oss-spring-boot-starter:2.0.0'
+implementation 'org.lazy:oss-spring-boot-starter:3.0.0'
 ```
 
 按需补充的依赖：
@@ -75,18 +75,20 @@ implementation 'org.lazy:oss-spring-boot-starter:2.0.0'
 ```yaml
 oss:
   transport: http
-  base-url: http://localhost:4122
+  host: 192.168.31.50      # 或用 base-url: http://192.168.31.50:4122
+  port: 4122
   username: lazy
   password: 123456
-  bucket: pet
-  project: images
-  auto-login: true      # 首次需要认证的调用自动登录
-  auto-context: true    # 首次需要上下文的调用自动 set_current(bucket, project)
+  bucket: pet              # HTTP 模式：客户端固定桶，每请求通过 X-OSS-Bucket 发送
+  project: images          # 可选默认项目，每请求通过 X-OSS-Project 发送
+  auto-login: true         # 首次需要认证的调用自动登录
 ```
 
 - 业务代码无需写登录逻辑，SDK 在第一次需要 token 的调用时用 `username/password` 登录，并在 token 失效收到 401 时自动重登一次。
-- 配置了 `bucket` / `project` 且 `auto-context=true` 时，SDK 会自动把服务端当前上下文切到该组合。
-- 注意：服务端 v2 首次初始化会自动把 `server_config.host` 写成本机局域网 IPv4（如 `http://192.168.1.10:4122`），且只绑定该 IP，本机 `localhost:4122` 可能访问不到；此时把 `oss.base-url` 改成服务端实际监听的地址即可（或先把服务端 `host` 改为 `localhost` / `0.0.0.0`）。
+- 3.0.0 起，HTTP 模式配置了 `bucket` 后，SDK 通过每个请求的 `X-OSS-Bucket` / `X-OSS-Project` 请求头携带上下文，**不会调用**全局 `config.set_current`，也不会修改服务端全局当前桶/项目；不同 `OssClient`（或不同应用实例）可以同时访问不同桶/项目。
+- 只配置 `bucket` 不配置 `project` 时，需要 Project 的操作必须在具体函数里传 `project` 参数，否则返回 `OSS-306`。
+- `auto-context` 为兼容保留；HTTP 模式配置 `bucket` 后不再做全局切换。
+- 注意：服务端 v2+ 首次初始化会自动把 `server_config.host` 写成本机局域网 IPv4（如 `http://192.168.1.10:4122`），且只绑定该 IP，本机 `localhost:4122` 可能访问不到；此时把 `oss.base-url`/`oss.host` 改成服务端实际监听的地址即可（或先把服务端 `host` 改为 `localhost` / `0.0.0.0`）。
 
 ### 3.2 HTTP 模式 + 直接给 token
 
@@ -109,11 +111,9 @@ oss:
   pipe-name: oss-manager.control   # 短名会补全为 \\.\pipe\oss-manager.control
   username: lazy
   password: 123456
-  bucket: pet
-  project: images
 ```
 
-管道模式仅支持 **Windows 本机**（服务和客户端必须同机），不适用于跨机调用；Linux/CentOS 请使用 HTTP 模式。
+管道模式仅支持 **Windows 本机**（服务和客户端必须同机），不适用于跨机调用；Linux/CentOS 请使用 HTTP 模式。管道模式始终使用服务端全局当前桶/项目，**不能配置 `oss.bucket` / `oss.project`**（配置了会在创建客户端时报错）。需要多桶/项目并发时请使用 HTTP 模式。
 
 ### 3.4 属性一览
 
@@ -122,25 +122,27 @@ oss:
 | `oss.enabled` | `true` | 是否启用自动配置；设为 `false` 不注册 `OssClient` |
 | `oss.transport` | `http` | `http`（或 `network`）/ `pipe`（或 `named-pipe`） |
 | `oss.base-url` | `http://localhost:4122` | HTTP 服务地址，末尾 `/` 自动去掉 |
+| `oss.host` | 空 | HTTP 服务主机/IP；与 `oss.port` 配合，等价于 `base-url=http://host:port` |
+| `oss.port` | 空（`host` 设置时默认 4122） | HTTP 服务端口，1~65535 |
 | `oss.pipe-name` | `\\.\pipe\oss-manager.control` | 命名管道名 |
 | `oss.token` | 空 | 访问令牌，优先级高于自动登录 |
 | `oss.username` | 空 | 账号名（自动登录、续期、改密使用） |
 | `oss.password` | 空 | 账号密码 |
-| `oss.bucket` | 空 | 目标 Bucket；需 `auto-context=true` 才自动切换 |
-| `oss.project` | 空 | 目标 Project；需 `auto-context=true` 才自动切换 |
+| `oss.bucket` | 空 | HTTP 模式客户端固定桶（每请求通过 `X-OSS-Bucket` 发送）；管道模式禁止配置 |
+| `oss.project` | 空 | HTTP 模式可选默认项目（每请求通过 `X-OSS-Project` 发送）；管道模式禁止配置 |
 | `oss.connect-timeout` | `10s` | 连接超时 |
 | `oss.request-timeout` | `30s` | 普通请求超时 |
 | `oss.upload-timeout` | `30m` | 上传 / 大文件分片 / 导入超时 |
 | `oss.download-timeout` | `30m` | 下载超时 |
 | `oss.auto-login` | `true` | 无 token 且有账号密码时自动登录 |
-| `oss.auto-context` | `true` | 自动切换当前桶 / 项目 |
+| `oss.auto-context` | `true` | 兼容保留；HTTP 模式配置 `bucket` 后改为请求级上下文，不再调用 `config.set_current` |
 | `oss.exception-advice` | `true` | Web 应用存在时注册 `OssException` 统一异常处理 |
 | `oss.health-indicator` | `true` | Actuator 存在时注册 `ossHealthIndicator` |
 
 补充说明：
 
 - 时间字段支持 Spring Boot `Duration` 语法：`500ms`、`10s`、`30m`、`2h`。
-- 不写 `oss.base-url` 等属性时，核心库仍会读取环境变量兜底：`OSS_BASE_URL`、`OSS_PIPE`、`OSS_TOKEN`、`OSS_USERNAME`、`OSS_PASSWORD`、`OSS_BUCKET`、`OSS_PROJECT`；YAML / 属性里的非空值优先。
+- 不写 `oss.base-url` 等属性时，核心库仍会读取环境变量兜底：`OSS_BASE_URL`、`OSS_HOST`、`OSS_PORT`、`OSS_PIPE`、`OSS_TOKEN`、`OSS_USERNAME`、`OSS_PASSWORD`、`OSS_BUCKET`、`OSS_PROJECT`；YAML / 属性里的非空值优先。
 - 传输方式请显式写 `oss.transport`，不要只靠环境变量 `OSS_PIPE` 猜测。
 
 ---
@@ -429,12 +431,12 @@ oss:
    确认 `oss.base-url` 可访问、oss-manager 已启动；用 `curl http://localhost:4122/api/system/ping` 验证。
 2. **自动登录报 `OSS-020` 账号或口令错误**
    新数据根没有默认账号，请先按第 4 节创建账号；检查 `oss.username` / `oss.password` 是否与创建时一致。
-3. **上传报 `OSS-200` / `OSS-204` 或上下文错误**
-   确认 `oss.bucket` / `oss.project` 已存在；`project` 必须属于当前 `bucket`。文件上传接口只能指定 `project`，目标桶固定为当前配置的桶（不能指定 `bucket`）；显式传 `project` 不会改变服务端的当前项目。
+3. **上传报 `OSS-200` / `OSS-204` / `OSS-306` 或上下文错误**
+   确认 `oss.bucket` / `oss.project` 已存在；`project` 必须属于 `oss.bucket`。3.0.0 起 HTTP 模式使用请求级上下文：只配置 `oss.bucket` 时，需要 Project 的方法要传 `project` 参数（如 `upload(..., project)`、`listFiles(..., project)`），否则返回 `OSS-306`；`bucket` 由 `oss.bucket` 固定，具体函数只能覆盖 `project`。
 4. **并发多桶 / 多项目**
-   oss-manager 是单账号模型，当前 Bucket / Project 是服务端全局状态。同一个应用进程应固定一个 `bucket` + `project`，不要靠频繁手工 `useBucket` / `useProject` 在并发请求里切换，否则会互相覆盖上下文。
+   3.0.0 起 HTTP 模式支持多上下文并发：不同 `OssClient` 配置不同 `bucket`/`project` 时，每个请求分别携带 `X-OSS-Bucket` / `X-OSS-Project`，不会互相覆盖，也不修改服务端全局当前上下文。管道模式仍是全局当前上下文，只能串行切换；需要并发请使用 HTTP。Spring 单例默认只注入一个 `OssClient`，如需多个上下文请自行创建多个 `OssClient` 实例（`OssClientConfig.builder().http().host(...).port(...).bucket(...).build()`）。
 5. **URL 上传想指定扩展名**
-   服务端 `POST /api/file/upload-url` 已支持可选 `extension` 字段；SDK 2.0.0 的 `uploadUrl(url, fileName)` 暂未单独暴露该字段，调用 SDK 时可直接把后缀写进 `fileName`（如 `"我的世界壁纸.webp"`），或改用 HTTP 接口传 `{"url": "...", "file_name": "我的世界壁纸", "extension": "webp"}`。
+   服务端 `POST /api/file/upload-url` 已支持可选 `extension` 字段；SDK 3.0.0 的 `uploadUrl(url, fileName)` 暂未单独暴露该字段，调用 SDK 时可直接把后缀写进 `fileName`（如 `"我的世界壁纸.webp"`），或改用 HTTP 接口传 `{"url": "...", "file_name": "我的世界壁纸", "extension": "webp"}`。
 6. **本地文件夹批量上传**
    服务端没有“扫描客户端文件夹”的接口。前端选择本地文件夹后，先保持用户当前 Bucket / Project 并让其手动输入口令，调用 `POST /api/user/verify-password`（SDK：`oss.verifyPassword(password)`）校验；通过后对文件夹里的每个文件调用普通上传（SDK：`oss.upload(path)`，目标固定当前桶 + 当前项目，不保留子目录结构），逐项汇总 `OSS-105` / `OSS-304` 等失败原因。
 7. **普通上传超过大小限制**
@@ -450,8 +452,9 @@ oss:
 
 ## 10. 最小接入检查清单
 
-- [ ] 已执行 `mvn -f sdk/pom.xml install` 并添加 `org.lazy:oss-spring-boot-starter:2.0.0` 依赖
-- [ ] `application.yml` 配置了 `oss.transport`、`oss.base-url`、账号或 token、`oss.bucket`、`oss.project`
+- [ ] 已执行 `mvn -f sdk/pom.xml install` 并添加 `org.lazy:oss-spring-boot-starter:3.0.0` 依赖
+- [ ] `application.yml` 配置了 `oss.transport`、`oss.base-url`（或 `oss.host` + `oss.port`）、账号或 token；HTTP 模式按需配置 `oss.bucket`、`oss.project`
+- [ ] 服务端为 3.0.0+（支持请求级上下文请求头）
 - [ ] 服务端已有对应账号、Bucket、Project
 - [ ] 业务代码注入 `OssClient`，调用使用 `OssResult` 或 `.orThrow()` 处理错误
 - [ ] 启动后 `GET /actuator/health` 中 `ossHealthIndicator` 为 `UP`（如启用了 Actuator）
