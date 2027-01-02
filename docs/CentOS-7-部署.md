@@ -1,7 +1,8 @@
-# oss‑manager‑3.0.0 CentOS7(Vagrant)部署命令汇总
+# oss‑manager‑3.1.0 CentOS7(Vagrant)部署命令汇总
 > 虚拟机桥接IP：`192.168.31.100`
 > 程序目录：`/home/lazy/oss-manager`
 > 端口：`4122`
+> 发布包（oss-manager-3.1.0.zip）内容：`oss-manager-3.1.0.jar`、`oss-manager-cli.exe`、`oss-repair.sh`（放同一目录）
 > ⚠️jar文件名使用普通英文短横，禁止复制文档里的长破折号；修改sqlite配置后**必须重启服务**
 
 ## 1. 前置准备（SELinux宽容模式，防止目录无法创建）
@@ -25,7 +26,7 @@ ls -l
 ## 3. 前台测试启动（必须先测试，确认能正常跑）
 ```bash
 cd /home/lazy/oss-manager
-java -jar oss-manager-3.0.0.jar --oss.root=/home/lazy/oss-manager
+java -jar oss-manager-3.1.0.jar --oss.root=/home/lazy/oss-manager
 # Ctrl+C 终止前台程序
 ```
 
@@ -40,7 +41,7 @@ After=network.target
 User=lazy
 Group=lazy
 WorkingDirectory=/home/lazy/oss-manager
-ExecStart=/usr/bin/java -jar oss-manager-3.0.0.jar --oss.root=/home/lazy/oss-manager
+ExecStart=/usr/bin/java -jar oss-manager-3.1.0.jar --oss.root=/home/lazy/oss-manager
 Restart=on-failure
 RestartSec=5
 
@@ -75,6 +76,11 @@ sqlite3 data/oss.db "UPDATE server_config SET host='192.168.31.100',port=4122 WH
 sqlite3 data/oss.db "SELECT enabled,host,port FROM server_config;"
 #修改配置后重启服务生效
 sudo systemctl restart oss-manager
+```
+也可以使用交互式运维修复脚本（与 jar 同目录，默认读 `/home/lazy/oss-manager/data/oss.db`，自动停/启 `oss-manager` 服务）：
+```bash
+cd /home/lazy/oss-manager
+sudo bash oss-repair.sh    # 菜单 1 修复 → 1 修改监听地址 host
 ```
 
 ## 8. 查看端口监听，确认绑定IP
@@ -111,6 +117,9 @@ sudo systemctl disable oss-manager
 
 #查询数据库监听配置
 sqlite3 /home/lazy/oss-manager/data/oss.db "SELECT enabled,host,port FROM server_config;"
+
+#交互式运维修复（修改监听地址 / 备份恢复 / 查看配置）
+sudo bash /home/lazy/oss-manager/oss-repair.sh
 ```
 
 # 排错关键点

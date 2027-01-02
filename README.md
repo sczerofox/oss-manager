@@ -26,13 +26,15 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 | 数据一致性检查（只读检测与异常报告） | ✅ |
 | HTTP 请求级上下文：`X-OSS-Bucket` / `X-OSS-Project` 多桶多项目并发（管道/CLI 仍用全局当前上下文） | ✅ |
 | 本机 IPC 命名管道（供独立 `oss-manager-cli.exe` 调用，不经过 HTTP） | ✅ |
+| Linux 交互式运维修复脚本 `scripts/oss-repair.sh`（修改监听地址 / 备份恢复 / 查看配置） | ✅ |
 
 ## 运行目录（jar 与 start.bat 放同一目录）
 
 ```text
 <数据根>/
-├── oss-manager-3.0.0.jar
+├── oss-manager-3.1.0.jar
 ├── start.bat
+├── oss-repair.sh         Linux 交互式运维修复脚本（改 host / 备份恢复 / 查看配置）
 ├── data/
 │   └── oss.db            SQLite 数据库（唯一存储：配置 + 全部业务索引）
 │                         config / server_config / user_account / files / big_files /
@@ -59,8 +61,9 @@ Java 接入 SDK 见 [docs/oss-java.md](docs/oss-java.md)（普通 Java）与
 
 # 部署到测试目录
 $dst = 'D:\Data\Temp\CPPLangProjectTest\oss'
-copy target\oss-manager-3.0.0.jar $dst -Force
+copy target\oss-manager-3.1.0.jar $dst -Force
 copy start.bat $dst -Force
+copy scripts\oss-repair.sh $dst -Force
 
 # 启动（首次启动自动建目录与 data/oss.db；不创建账号、Bucket 或 Project）
 cd $dst
@@ -288,6 +291,39 @@ Invoke-RestMethod http://127.0.0.1:4122/api/system/status -Headers $headers
 
 已分发出去的旧地址链接无法由服务端改写；旧地址不再指向本服务时只能使用新地址访问。前端“系统状态与诊断 → 链接一致性”页提供检查与口令确认修正入口。
 
+## 运维修复脚本（Linux 交互菜单）
+
+`scripts/oss-repair.sh` 是给 Linux 服务器用的交互式运维修复工具（发布包中与 jar、`oss-manager-cli.exe` 放在同一目录）。启动后先展示功能菜单，再按编号选择要执行的操作：
+
+```bash
+sudo bash oss-repair.sh
+# 数据库或服务名不是默认值时可通过环境变量指定
+sudo OSS_DB=/实际数据根/data/oss.db OSS_SERVICE=oss-manager bash oss-repair.sh
+```
+
+主菜单：
+
+| 编号 | 功能 | 说明 |
+|---|---|---|
+| 1 | 修复 | 进入修复子菜单 |
+| 2 | 查看当前配置 | 打印 `data/oss.db` 的 `server_config` 与 `config` 表关键字段 |
+| 3 | 切换数据库路径 | 当场指定 `data/oss.db` 的实际路径并校验 |
+| 0 | 退出 | |
+
+修复子菜单：
+
+| 编号 | 功能 | 说明 |
+|---|---|---|
+| 1 | 修改监听地址 host | 默认 `8.138.188.40`（可现场改），确认后依次：停服务 → 备份 → `UPDATE server_config SET host=... WHERE id=1` → 校验 → 重启 → 打印服务状态 / 端口监听 / 存活探测；重启失败会提示回滚原 host |
+| 2 | 从备份恢复数据库 | 列出 `data/oss.db.bak.<时间戳>`（新 → 旧），确认后恢复；恢复前会再备份当前库，并用 `PRAGMA integrity_check` 校验 |
+
+说明：
+
+- 默认数据库 `/home/lazy/oss-manager/data/oss.db`，默认 systemd 服务 `oss-manager`；启动时若默认库不存在会提示输入实际路径；
+- 环境变量：`OSS_DB`（数据库路径）、`OSS_SERVICE`（systemd 服务名）、`NEW_HOST`（修改 host 时的默认值）；
+- 修改类操作前若服务正在运行会先停止，脚本退出（含异常退出）时自动拉起；每次写入前都会在数据库同目录生成 `oss.db.bak.<yyyyMMddHHmmss>` 备份；
+- 扩展新功能：新增 `repair_<key>()` 函数，并把 `<key>` 追加到 `REPAIR_KEYS`、菜单标题追加到 `REPAIR_NAMES`，子菜单会自动出现并分发（示例见脚本头部注释）。
+
 ## IPC 命名管道（本机 CLI）
 
 完整开发参考见 [docs/ipc-protocol.md](docs/ipc-protocol.md)：包含 CLI 命令、命令到 op 的映射、连接/帧格式、
@@ -456,6 +492,7 @@ docs/ipc-protocol.md          CLI 命令 + 本机 IPC 协议开发参考（供�
 docs/oss-java.md              oss-client-core 普通 Java SDK 使用说明
 docs/oss-springboot.md        oss-spring-boot-starter 接入说明
 sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring-boot-starter）
+scripts/oss-repair.sh         Linux 交互式运维修复脚本（改 host / 备份恢复 / 查看配置）
 ```
 
 分层职责：
@@ -486,13 +523,13 @@ sdk/                          Maven 多模块 SDK（oss-client-core / oss-spring
 |---|---|
 | `oss-manager.name` | `oss-manager` |
 | `oss-manager.author` | `lazy` |
-| `oss-manager.version` | `3.0.0` |
+| `oss-manager.version` | `3.1.0` |
 
 ```text
      ████     ████
     ░██░██   ██░██                                       █████
     ...
-    :: oss-manager  v3.0.0 ::
+    :: oss-manager  v3.1.0 ::
     作者 lazy    Spring Boot 4.2.0    Java 25
     监听 localhost:4122    数据根 D:\Data\Temp\CPPLangProjectTest\oss
 ```
